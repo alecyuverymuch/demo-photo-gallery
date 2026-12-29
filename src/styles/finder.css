@@ -1,0 +1,42 @@
+@font-face { font-family: 'DSEG14'; src: url('/fonts/DSEG14Classic-Regular.woff2') format('woff2'); font-display: block; }
+
+/* the black mask and lit strip of an SLR finder */
+.finder { position: fixed; inset: 0; z-index: 2; height: 100dvh; pointer-events: none; opacity: 0; transition: opacity 0.6s; --edge: 14px; --strip: 4.5rem; }
+.finder[data-active='true'] { opacity: 1; }
+.finder::before { content: ''; position: absolute; inset: 0 0 var(--strip); border: var(--edge) solid #070906; border-bottom: 0; box-shadow: inset 0 0 40px rgb(7 9 6 / 0.45); }
+.readout { position: absolute; inset: auto 0 0; height: var(--strip); background: #070906; display: flex; align-items: center; justify-content: space-between; gap: 2rem; padding: 0 var(--gutter); color: var(--paper); pointer-events: auto; }
+.finder[data-active='false'] .readout { pointer-events: none; }
+
+.brackets { position: absolute; top: 0; left: 0; will-change: transform; color: var(--paper); }
+.brackets[data-locked='true'] { color: var(--af); }
+.brackets i { position: absolute; width: 26px; height: 26px; border: 0 solid currentColor; transition: border-color 0.12s; }
+.brackets i:nth-child(1) { top: 0; left: 0; border-width: 3px 0 0 3px; }
+.brackets i:nth-child(2) { top: 0; right: 0; border-width: 3px 3px 0 0; }
+.brackets i:nth-child(3) { bottom: 0; right: 0; border-width: 0 3px 3px 0; }
+.brackets i:nth-child(4) { bottom: 0; left: 0; border-width: 0 0 3px 3px; }
+
+.caption { display: flex; align-items: baseline; gap: 1.25rem; min-width: 0; }
+.caption strong { font-weight: 600; font-size: 1.125rem; font-stretch: 108%; transition: opacity 0.2s; }
+.caption[data-locked='false'] strong { opacity: 0.45; }
+.caption button, .enlarged button { padding: 0.65rem 0; text-decoration: underline; text-underline-offset: 0.35em; text-decoration-thickness: 1px; }
+.caption button:hover, .enlarged button:hover { color: var(--lcd); }
+
+.exposure { display: flex; gap: 1.9rem; font: 400 1.25rem/1 'DSEG14', monospace; color: var(--lcd); }
+.exposure > div { display: flex; align-items: center; gap: 0.6rem; }
+.exposure dt { font: 600 0.8rem/1 'Archivo Variable', sans-serif; }
+.exposure dd { margin: 0; }
+
+.enlarged { --dim: 1; margin: 0; width: 100vw; height: 100dvh; max-width: none; max-height: none; border: 0; padding: clamp(1rem, 3vh, 2rem) var(--gutter); background: rgb(7 9 6 / calc(var(--dim) * 0.93)); color: var(--paper); overflow: hidden; }
+.enlarged[open] { display: grid; grid-template-rows: 1fr auto; gap: 1rem; justify-items: center; }
+.enlarged::backdrop { background: none; }
+.enlarged img { min-height: 0; height: 100%; width: 100%; object-fit: contain; }
+.enlarged-foot { width: 100%; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.25rem 2rem; }
+.enlarged-foot strong { font-weight: 600; font-size: 1.125rem; margin-right: 0.75rem; }
+.enlarged-foot div { display: flex; gap: 1.5rem; }
+
+@media (max-width: 720px) {
+  .finder { --edge: 8px; --strip: 6.5rem; }
+  .readout { flex-direction: column; justify-content: center; align-items: stretch; gap: 0.35rem; }
+  .caption { justify-content: space-between; }
+  .exposure { font-size: 1rem; gap: 1rem; justify-content: space-between; }
+}

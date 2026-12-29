@@ -1,0 +1,75 @@
+:root {
+  --paper: #f5f7ef;
+  --bark: #14180f;
+  --af: #ff4a2e;
+  --lcd: #c3ee7c;
+  --ink: var(--paper);
+  --gutter: clamp(1.25rem, 3.4vw, 3.25rem);
+  --out: cubic-bezier(0.16, 1, 0.3, 1);
+  color-scheme: dark;
+  scrollbar-color: #7c8a63 #14180f;
+  background: #2c3a1a;
+}
+* { box-sizing: border-box; margin: 0; }
+html.held { overflow: hidden; }
+body { font: 400 1rem/1.5 'Archivo Variable', sans-serif; color: var(--ink); -webkit-font-smoothing: antialiased; }
+::selection { background: var(--lcd); color: var(--bark); }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+a { color: inherit; }
+:focus-visible { outline: 2px solid var(--af); outline-offset: 4px; border-radius: 2px; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+.stage { position: fixed; inset: 0; width: 100%; height: 100lvh; display: block; opacity: 1; transition: opacity 1.2s ease; }
+[data-status='loading'] .stage { opacity: 0; }
+.page { transition: color 0.6s; color: var(--ink); }
+.page[data-snow='true'] { --ink: #17212b; }
+.page main { position: relative; }
+.page button, .page a { touch-action: manipulation; }
+
+/* header */
+.bar { position: fixed; z-index: 5; inset: 0 0 auto; display: grid; grid-template-columns: 1fr auto; align-items: center; padding: 1.4rem var(--gutter); }
+.wordmark { justify-self: start; font-weight: 640; font-stretch: 118%; opacity: 1; transition: opacity 0.4s; }
+[data-phase='clearing'] .wordmark { opacity: 0; pointer-events: none; }
+.menu { display: flex; gap: 2rem; }
+.bar button { padding: 0.6rem 0; font-weight: 520; text-shadow: 0 1px 14px rgb(20 24 15 / 0.35); }
+.page[data-snow='true'] .bar button { text-shadow: none; }
+.menu button:hover, .wordmark:hover { text-decoration: underline; text-underline-offset: 0.35em; }
+
+/* opening */
+.intro, .contact { position: fixed; z-index: 3; left: var(--gutter); bottom: clamp(1.75rem, 5vh, 3.5rem); transition: opacity 0.5s, transform 0.8s var(--out), visibility 0s 0.5s; opacity: 0; visibility: hidden; transform: translateY(1.5rem); }
+[data-status='ready'][data-phase='clearing'] .intro, [data-phase='contact'] .contact { opacity: 1; visibility: visible; transform: none; transition-delay: 0s; }
+.intro h1 { font-size: clamp(3.25rem, 8.4vw, 6rem); line-height: 0.92; font-weight: 690; font-stretch: 122%; letter-spacing: -0.035em; margin-left: -0.05em; }
+.intro p { margin: 1rem 0 1.6rem; font-size: 1.25rem; font-weight: 560; animation: settle 0.9s var(--out); }
+@keyframes settle { from { opacity: 0; filter: blur(6px); } }
+.intro, .contact { text-shadow: 0 1px 22px rgb(20 24 15 / 0.5); }
+.page[data-snow='true'] .intro { text-shadow: 0 0 18px rgb(238 243 247 / 0.85); }
+.action { text-shadow: none; display: inline-block; padding: 0.95rem 1.4rem; border-radius: 4px; background: var(--ink); color: var(--bark); font-weight: 620; text-decoration: none; transition: background 0.3s, color 0.3s, transform 0.3s var(--out); }
+.page[data-snow='true'] .action { color: var(--paper); }
+.action:hover { background: var(--af); color: var(--bark) !important; }
+.action:active { transform: scale(0.97); }
+
+/* contact */
+.contact { max-width: 44rem; right: var(--gutter); }
+.contact h2 { font-size: clamp(2.4rem, 6vw, 4.75rem); line-height: 0.98; font-weight: 680; font-stretch: 118%; letter-spacing: -0.03em; text-wrap: balance; }
+.contact p { margin: 1.2rem 0 1.6rem; font-size: 1.2rem; }
+.contact small { display: block; margin-top: 2.2rem; max-width: 52ch; font-size: 0.875rem; }
+
+.loading { position: fixed; inset: auto auto 3rem var(--gutter); z-index: 9; font-weight: 560; font-size: 1.2rem; color: var(--paper); font-variant-numeric: tabular-nums; }
+
+/* no WebGL */
+.plain { padding: 4rem var(--gutter); color: var(--paper); }
+.plain h1 { font-size: clamp(3rem, 8vw, 6rem); font-stretch: 122%; line-height: 1; }
+.plain h2 { margin: 3.5rem 0 1rem; }
+.plain-note { margin: 1rem 0; max-width: 60ch; }
+.plain-grid { columns: 20rem; column-gap: 1rem; }
+.plain figure { break-inside: avoid; margin-bottom: 1.5rem; }
+.plain img { width: 100%; display: block; }
+.plain .action { --ink: var(--paper); margin-top: 2rem; }
+
+@media (max-width: 720px) {
+  .bar { padding-block: 0.7rem; }
+  .intro p { margin: 0.8rem 0 1.2rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .intro, .contact, .intro p { transition: opacity 0.2s; transform: none; animation: none; }
+}

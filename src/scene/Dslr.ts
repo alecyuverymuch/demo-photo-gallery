@@ -1,0 +1,183 @@
+import {
+  CanvasTexture, Color, DirectionalLight, DoubleSide, FrontSide, Group, LinearSRGBColorSpace, Mesh, MeshPhysicalMaterial, MeshStandardMaterial,
+  type Object3D, RepeatWrapping, ShaderMaterial, type Texture, Vector2, Vector3,
+} from 'three'
+import { NOISE } from './glsl'
+import type { Air } from './look'
+
+/** Centre of the finder glass in model space (glTF Y-up; the rear faces -Z). */
+const FINDER = new Vector3(0.04, 0.385, -0.33)
+const damp = (a: number, b: number, k: number) => a + (b - a) * k
+
+/** The camera: PBR body with live season weathering, and two working screens. */
+export class Dslr extends Group {
+  private body = new Group()
+  private frost = { uSettled: { value: 0 }, uDamp: { value: 0 } }
+  private finder: ShaderMaterial
+  private screen: ShaderMaterial
+  private key = new DirectionalLight(0xffffff, 3)
+  private fill = new DirectionalLight(0xfff6ea, 0.9)
+  private osd: CanvasTexture
+  private osdSeason = ''
+  private from = new Vector3()
+  private eye = new Vector3()
+
+  constructor(model: Object3D, leather: Texture, scene: Texture, private air: Air) {
+    super()
+    leather.wrapS = leather.wrapT = RepeatWrapping
+    leather.colorSpace = LinearSRGBColorSpace
+
+    const cv = document.createElement('canvas')
+    cv.width = 768; cv.height = 512
+    this.osd = new CanvasTexture(cv)
+
+    const live = (fragment: string, extra = {}) => new ShaderMaterial({
+      side: DoubleSide,
+      uniforms: { tScene: { value: scene }, uRes: { value: new Vector2(1, 1) }, uMix: { value: 0 }, uAspect: { value: 1.6 }, ...extra },
+      vertexShader: /* glsl */ `varying vec2 vUv; varying vec3 vN, vV; void main(){ vUv = vec2(uv.x, 1. - uv.y); vec4 mv = modelViewMatrix * vec4(position, 1.); vN = normalMatrix * normal; vV = -mv.xyz; gl_Position = projectionMatrix * mv; }`,
+      fragmentShader: /* glsl */ `varying vec2 vUv; varying vec3 vN, vV; uniform sampler2D tScene; uniform vec2 uRes; uniform float uMix, uAspect;
+        vec2 cover(vec2 uv, float box){ vec2 s = vec2(min(1., box / uAspect), min(1., uAspect / box)); return (uv - .5) * s + .5; }
+        ${fragment}`,
+    })
+    // The finder shows the whole scene in miniature, then hands over to the exact
+    // screen pixels as the eye arrives, so leaving the camera has no visible cut.
+    this.finder = live(/* glsl */ `
+      void main(){
+        vec2 screen = gl_FragCoord.xy / uRes;
+        vec2 uv = mix(cover(vUv, 1.42), screen, uMix);
+        vec3 c = texture2D(tScene, uv).rgb;
+        vec2 e = abs(vUv - .5) * 2.; float edge = max(e.x, e.y);
+        c *= mix(1. - smoothstep(.62, 1.05, edge) * .85, 1., uMix);
+        gl_FragColor = vec4(c * mix(.88, 1., uMix), 1.);
+      }`)
+    this.screen = live(/* glsl */ `
+      uniform sampler2D tOsd;
+      void main(){
+        vec3 c = texture2D(tScene, cover(vUv, 1.5)).rgb;
+        vec4 o = texture2D(tOsd, vUv); c = mix(c, o.rgb, o.a);
+        float facing = max(dot(normalize(vN), normalize(vV)), dot(-normalize(vN), normalize(vV)));
+        c *= mix(.45, .97, smoothstep(.1, .8, facing));
+        gl_FragColor = vec4(c + pow(1. - facing, 3.) * .25, 1.);
+      }`, { tOsd: { value: this.osd } })
+
+    model.traverse((o) => {
+      const m = o as Mesh
+      if (!m.isMesh) return
+      const src = m.material as MeshStandardMaterial
+      if (src.name === 'finder') { m.material = this.finder; return }
+      if (src.name === 'screen') { m.material = this.screen; return }
+      if (src.name === 'glass') {
+        m.material = new MeshPhysicalMaterial({
+          color: 0x07130f, roughness: 0.015, metalness: 0, transparent: true, opacity: 0.34, depthWrite: false,
+          iridescence: 1, iridescenceIOR: 1.75, iridescenceThicknessMaximum: 380, specularIntensity: 1, envMapIntensity: 3.2,
+        })
+        m.renderOrder = 3
+        return
+      }
+      const mat = new MeshPhysicalMaterial({ color: src.color, roughness: src.roughness, metalness: src.metalness, side: src.name === 'body' || src.name === 'leather' ? FrontSide : DoubleSide })
+      if (src.name === 'leather') { mat.normalMap = leather; mat.normalScale = new Vector2(1.5, 1.5) }
+      if (src.name === 'lcd') { mat.clearcoat = 1; mat.clearcoatRoughness = 0.03 }
+      if (src.name !== 'dark') this.weather(mat, src.name === 'body')
+      m.material = mat
+    })
+    this.body.add(model)
+    this.key.position.set(3.4, 4.2, -2.2)
+    this.fill.position.set(-3, 1.5, 4)
+    this.add(this.body, this.key, this.fill)
+  }
+
+  /** Snow that settles on upward faces, rain that beads, and a fine moulded grain. */
+  private weather(mat: MeshPhysicalMaterial, grain: boolean) {
+    mat.onBeforeCompile = (s) => {
+      Object.assign(s.uniforms, this.frost)
+      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vUp, vObj;')
+        .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nvUp = normalize(mat3(modelMatrix) * normal); vObj = position;')
+      s.fragmentShader = s.fragmentShader
+        .replace('#include <common>', `#include <common>\nvarying vec3 vUp, vObj; uniform float uSettled, uDamp;\n${NOISE}`)
+        .replace('#include <roughnessmap_fragment>', /* glsl */ `#include <roughnessmap_fragment>
+          vec2 skin = vec2(vObj.x + vObj.z * 1.7, vObj.y + vObj.z * .9);
+          float lump = vnoise(vObj.xz * 26.) * .5 + vnoise(vObj.xz * 70. + vObj.y * 30.) * .3;
+          float flake = vnoise(skin * 170.);
+          float snow = smoothstep(.62 - uSettled * .25, .86 - uSettled * .25, vUp.y + lump * .5 - .22) * step(.02, uSettled) * uSettled;
+          snow = max(snow, step(.93, flake) * uSettled * .5);
+          float bead = smoothstep(.74, .82, vnoise(skin * 92.)) * uDamp * .6;
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.86, .90, .95), clamp(snow, 0., 1.));
+          roughnessFactor = mix(mix(roughnessFactor, roughnessFactor * .55, uDamp), .06, bead);
+          roughnessFactor = mix(roughnessFactor, .92, clamp(snow, 0., 1.));`)
+        .replace('#include <normal_fragment_maps>', /* glsl */ `#include <normal_fragment_maps>
+          vec2 gp = skin * ${grain ? '150.' : '60.'};
+          float g0 = vnoise(gp), g1 = vnoise(gp + vec2(.6, 0.)), g2 = vnoise(gp + vec2(0., .6));
+          normal = normalize(normal + vec3(g1 - g0, g2 - g0, 0.) * (${grain ? '.10' : '.0'} + bead * .9 + snow * .5));`)
+    }
+  }
+
+  private drawOsd(season: string) {
+    if (season === this.osdSeason) return
+    this.osdSeason = season
+    const cv = this.osd.image as HTMLCanvasElement
+    const g = cv.getContext('2d')!
+    g.clearRect(0, 0, 768, 512)
+    g.fillStyle = 'rgba(8,10,8,.62)'
+    g.fillRect(0, 440, 768, 72)
+    g.fillStyle = '#f3f5ee'
+    g.font = '500 32px "Archivo Variable", sans-serif'
+    g.textBaseline = 'middle'
+    g.fillText(season, 28, 477)
+    g.textAlign = 'right'
+    g.fillText({ Summer: '1/250   f/4', Fall: '1/125   f/4', Winter: '1/200   f/8', Spring: '1/60   f/4' }[season] ?? '', 740, 477)
+    g.textAlign = 'left'
+    g.strokeStyle = '#f3f5ee'; g.lineWidth = 3
+    for (const [x, y, dx, dy] of [[314, 176, 1, 1], [454, 176, -1, 1], [314, 276, 1, -1], [454, 276, -1, -1]]) {
+      g.beginPath(); g.moveTo(x + dx * 26, y); g.lineTo(x, y); g.lineTo(x, y + dy * 26); g.stroke()
+    }
+    this.osd.needsUpdate = true
+  }
+
+  resize(res: Vector2, aspect: number) {
+    for (const m of [this.finder, this.screen]) { m.uniforms.uRes.value.copy(res); m.uniforms.uAspect.value = aspect }
+  }
+
+  /**
+   * @param cameraZ distance of the fixed viewer from the origin
+   * @param look pointer, -1..1
+   */
+  update(turn: number, zoom: number, time: number, look: Vector2, cameraZ: number, aspect: number, settled: number, wet: number, season: string, calm: boolean) {
+    this.visible = zoom < 0.999
+    if (!this.visible) return
+    this.drawOsd(season)
+    this.frost.uSettled.value = settled
+    this.frost.uDamp.value = wet
+
+    const hold = 1 - Math.min(1, zoom * 2.4)
+    const narrow = aspect < 0.9
+    const bob = calm ? 0 : Math.sin(time * 0.8) * 0.018 * hold
+    const side = Math.sin(turn)
+    this.body.rotation.set(0.10 * Math.cos(turn) * hold + look.y * 0.07 * hold, turn + look.x * 0.16 * hold, side * 0.05 * hold)
+    this.body.updateMatrix()
+
+    // resting place in the clearing, easing to dead centre as the back comes round
+    const back = Math.max(0, -Math.cos(turn)) ** 2
+    const size = narrow ? 0.56 : 1
+    this.from.set(narrow ? 0 : damp(0.52, 0.0, back), (narrow ? 0.3 : 0.12) + bob, 0)
+    this.eye.copy(FINDER).applyEuler(this.body.rotation)
+    // where the body must sit for the finder to fill the view
+    const stop = aspect > 1.42 ? 0.24 / aspect * 1.42 : 0.24
+    const z = cameraZ - stop
+    const lock = Math.min(1, zoom * 3.2)
+    const centre = lock * lock * (3 - 2 * lock)
+    const grow = damp(size, 1, centre)
+    this.body.scale.setScalar(grow)
+    this.body.position.set(
+      damp(this.from.x, -this.eye.x, centre),
+      damp(this.from.y, -this.eye.y, centre),
+      damp(this.from.z, z - this.eye.z, zoom),
+    )
+    const m = Math.min(1, Math.max(0, (zoom - 0.86) / 0.12))
+    this.finder.uniforms.uMix.value = m * m * (3 - 2 * m)
+
+    const sun = this.air.sun
+    this.key.color.copy(sun as Color)
+    this.key.intensity = this.air.key
+    this.fill.intensity = 0.5 + this.air.env * 0.6
+  }
+}
