@@ -3,13 +3,16 @@ import {
   type Object3D, RepeatWrapping, ShaderMaterial, type Texture, Vector2, Vector3,
 } from 'three'
 import { NOISE } from './glsl'
+import type { Theme } from '../timeline'
 import type { Air } from './look'
 
 /** Centre of the finder glass in model space (glTF Y-up; the rear faces -Z). */
 const FINDER = new Vector3(0.04, 0.385, -0.33)
+/** exposure shown on the rear screen */
+const OSD: Record<string, string> = { Summer: '1/250   f/4', Fall: '1/125   f/4', Winter: '1/200   f/8', Spring: '1/60   f/4', day: '1/2   f/22', sunset: '1 s   f/16', night: '4 s   f/11' }
 const damp = (a: number, b: number, k: number) => a + (b - a) * k
 
-/** The camera: PBR body with live season weathering, and two working screens. */
+/** The camera: PBR body with live weathering, and two working screens. */
 export class Dslr extends Group {
   private body = new Group()
   private frost = { uSettled: { value: 0 }, uDamp: { value: 0 } }
@@ -18,7 +21,8 @@ export class Dslr extends Group {
   private key = new DirectionalLight(0xffffff, 3)
   private fill = new DirectionalLight(0xfff6ea, 0.9)
   private osd: CanvasTexture
-  private osdSeason = ''
+  private osdLabel = ''
+  private rings: Partial<Record<Theme, Object3D>> = {}
   private from = new Vector3()
   private eye = new Vector3()
 
@@ -64,6 +68,8 @@ export class Dslr extends Group {
       const m = o as Mesh
       if (!m.isMesh) return
       const src = m.material as MeshStandardMaterial
+      const ring = /ring_(seasons|cities)/.exec(m.name)
+      if (ring) this.rings[ring[1] as Theme] = m
       if (src.name === 'finder') { m.material = this.finder; return }
       if (src.name === 'screen') { m.material = this.screen; return }
       if (src.name === 'glass') {
@@ -111,9 +117,14 @@ export class Dslr extends Group {
     }
   }
 
-  private drawOsd(season: string) {
-    if (season === this.osdSeason) return
-    this.osdSeason = season
+  /** The front ring is engraved with the four seasons or the three cities. */
+  engrave(theme: Theme) {
+    for (const [t, ring] of Object.entries(this.rings)) ring.visible = t === theme
+  }
+
+  private drawOsd(label: string) {
+    if (label === this.osdLabel) return
+    this.osdLabel = label
     const cv = this.osd.image as HTMLCanvasElement
     const g = cv.getContext('2d')!
     g.clearRect(0, 0, 768, 512)
@@ -122,9 +133,9 @@ export class Dslr extends Group {
     g.fillStyle = '#f3f5ee'
     g.font = '500 32px "Archivo Variable", sans-serif'
     g.textBaseline = 'middle'
-    g.fillText(season, 28, 477)
+    g.fillText(label, 28, 477)
     g.textAlign = 'right'
-    g.fillText({ Summer: '1/250   f/4', Fall: '1/125   f/4', Winter: '1/200   f/8', Spring: '1/60   f/4' }[season] ?? '', 740, 477)
+    g.fillText(OSD[label] ?? OSD[label.split(', ')[1]] ?? '1/60   f/4', 740, 477)
     g.textAlign = 'left'
     g.strokeStyle = '#f3f5ee'; g.lineWidth = 3
     for (const [x, y, dx, dy] of [[314, 176, 1, 1], [454, 176, -1, 1], [314, 276, 1, -1], [454, 276, -1, -1]]) {
@@ -141,10 +152,10 @@ export class Dslr extends Group {
    * @param cameraZ distance of the fixed viewer from the origin
    * @param look pointer, -1..1
    */
-  update(turn: number, zoom: number, time: number, look: Vector2, cameraZ: number, aspect: number, settled: number, wet: number, season: string, calm: boolean) {
+  update(turn: number, zoom: number, time: number, look: Vector2, cameraZ: number, aspect: number, settled: number, wet: number, label: string, calm: boolean) {
     this.visible = zoom < 0.999
     if (!this.visible) return
-    this.drawOsd(season)
+    this.drawOsd(label)
     this.frost.uSettled.value = settled
     this.frost.uDamp.value = wet
 

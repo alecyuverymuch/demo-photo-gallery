@@ -26,6 +26,7 @@ export class Weather extends Group {
       uTime: { value: 0 }, uSnow: { value: 0 }, uRain: { value: 0 }, uLeaves: { value: 0 }, uMotes: { value: 0 }, uWind: { value: 1 },
       uAspect: { value: 1.6 }, uC: { value: v.center }, uBox: { value: new Vector3(v.near, v.far, v.height) }, uSpread: { value: v.spread }, uScale: { value: v.scale },
       uSun: { value: air.sun }, uAmbient: { value: air.ambient }, uSunDir: { value: SUN },
+      uLeafA: { value: air.leafA }, uLeafB: { value: air.leafB }, uMatch: { value: 0 },
     }
     // a slice of the view cone: depth picks how wide the sheet of weather is
     const cone = /* glsl */ `
@@ -85,11 +86,14 @@ export class Weather extends Group {
         q = vec3(cz * q.x - sz * q.y, sz * q.x + cz * q.y, q.z); q = vec3(q.x, cx * q.y - sx * q.z, sx * q.y + cx * q.z);
         vec3 n = vec3(0., -sx, cx); vR = seed.w; vL = .5 + .5 * abs(dot(n, uSunDir));
         gl_Position = projectionMatrix * viewMatrix * vec4(p + q, 1.);
-      }`, /* glsl */ `varying float vR, vL; uniform vec3 uSun, uAmbient; void main(){
+      }`, /* glsl */ `varying float vR, vL; uniform vec3 uSun, uAmbient, uLeafA, uLeafB; uniform float uMatch; void main(){
         vec3 b = vR < .4 ? mix(vec3(.55, .17, .05), vec3(.78, .32, .07), vR * 2.5) : mix(vec3(.84, .48, .1), vec3(.88, .68, .2), (vR - .4) * 1.6);
-        gl_FragColor = vec4(b * (uAmbient * .4 + uSun * vL * .75), 1.); }`)
+        gl_FragColor = vec4(mix(b * (uAmbient * .4 + uSun * vL * .75), mix(uLeafA, uLeafB, vR) * (.55 + .5 * vL), uMatch), 1.); }`)
     ;(leaves.material as ShaderMaterial).depthWrite = true
   }
+
+  /** Falling leaves take the colour of the trees in view instead of autumn oak. */
+  matchTrees(on: boolean) { this.u.uMatch.value = on ? 1 : 0 }
 
   resize(aspect: number) { this.u.uAspect.value = Math.max(aspect, 0.8) }
 

@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useLayoutEffect, useRef } from 'react'
 import gsap from 'gsap'
-import { PHOTOS } from '../data'
+import type { Photo } from '../data'
 
-interface Props { index: number; from: DOMRect | null; onClose(): void; onChange(i: number): void }
+interface Props { photos: Photo[]; index: number; from: DOMRect | null; onClose(): void; onChange(i: number): void }
 
-export function Enlarged({ index, from, onClose, onChange }: Props) {
+export function Enlarged({ photos, index, from, onClose, onChange }: Props) {
   const dialog = useRef<HTMLDialogElement>(null)
   const img = useRef<HTMLImageElement>(null)
   const origin = useRef(from)
-  const photo = PHOTOS[index]
+  const photo = photos[index]
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches
 
   // the print lifts off the spiral from exactly where it was
@@ -30,7 +30,7 @@ export function Enlarged({ index, from, onClose, onChange }: Props) {
     if (calm) return onClose()
     gsap.to(dialog.current, { '--dim': 0, opacity: 0, duration: 0.22, ease: 'power2.in', onComplete: onClose })
   }, [calm, onClose])
-  const step = useCallback((d: number) => onChange((index + d + PHOTOS.length) % PHOTOS.length), [index, onChange])
+  const step = useCallback((d: number) => onChange((index + d + photos.length) % photos.length), [index, onChange, photos.length])
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => { if (e.key === 'ArrowRight') step(1); if (e.key === 'ArrowLeft') step(-1) }
@@ -43,7 +43,8 @@ export function Enlarged({ index, from, onClose, onChange }: Props) {
       onClick={(e) => { if (e.target === dialog.current) close() }}>
       <img ref={img} src={`/photos/${photo.file}.webp`} alt={photo.alt} width={photo.portrait ? 1024 : 1440} height={photo.portrait ? 1280 : 960} />
       <div className="enlarged-foot">
-        <p><strong>{photo.title}</strong> <span>{photo.season}, {photo.shutter} s at f/{photo.aperture}</span></p>
+        <p><strong>{photo.title}</strong> <span>{photo.set}{photo.shutter && `, ${photo.shutter} s at f/${photo.aperture}`}</span>
+          {photo.credit && <a href={photo.credit.page} target="_blank" rel="noreferrer">Photo by {photo.credit.by}, {photo.credit.licence}, cropped</a>}</p>
         <div>
           <button onClick={() => step(-1)}>Previous</button>
           <button onClick={() => step(1)}>Next</button>

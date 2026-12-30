@@ -4,21 +4,21 @@ import { chromium } from 'playwright-core'
 const URL = process.env.URL || 'http://localhost:5174'
 const browser = await chromium.launch({ channel: 'chrome', args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] })
 const errors = []
-const open = async (opts) => {
+const open = async (opts, path = '') => {
   const page = await (await browser.newContext(opts)).newPage()
   page.on('pageerror', (e) => errors.push(e.message))
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()))
-  await page.goto(URL)
+  await page.goto(URL + path)
   await page.waitForSelector('[data-status="ready"]', { timeout: 30000 })
   return page
 }
 const at = (page, p) => page.evaluate((v) => scrollTo({ top: v * (document.documentElement.scrollHeight - innerHeight), behavior: 'instant' }), p)
 const title = (page) => page.locator('.caption strong').textContent()
-const phase = (page, v) => page.waitForSelector(`[data-phase="${v}"]`, { timeout: 8000 })
+const phase = (page, v, timeout = 8000) => page.waitForSelector(`[data-phase="${v}"]`, { timeout })
 
 const desktop = async () => {
   const page = await open({ viewport: { width: 1440, height: 900 } })
-  assert.equal(await page.locator('.bar').getByText('Winter').count(), 0, 'no season menu')
+  assert.equal(await page.getByRole('button', { name: 'Seasons' }).getAttribute('aria-pressed'), 'true', 'opens on the seasons')
   const gallery = page.locator('.menu').getByRole('button', { name: 'Gallery' })
   // scrolling during the trip hands control back
   await gallery.click()
@@ -29,9 +29,9 @@ const desktop = async () => {
   await page.waitForTimeout(500)
   assert.ok(Math.abs((await page.evaluate(() => scrollY)) - paused) < 5, 'wheel stops the trip')
   await at(page, 0)
-  await page.waitForSelector('[data-season="Summer"]')
+  await page.waitForSelector('[data-scene="Summer"]')
   // left alone, it plays every season on the way to the first print
-  await page.evaluate(() => { window.seen = []; new MutationObserver(() => window.seen.push(document.querySelector('.page').dataset.season)).observe(document.querySelector('.page'), { attributeFilter: ['data-season'] }) })
+  await page.evaluate(() => { window.seen = []; new MutationObserver(() => window.seen.push(document.querySelector('.page').dataset.scene)).observe(document.querySelector('.page'), { attributeFilter: ['data-scene'] }) })
   await gallery.click()
   await page.waitForSelector('[data-phase="finder"]', { timeout: 15000 })
   assert.deepEqual(await page.evaluate(() => window.seen), ['Fall', 'Winter', 'Spring'])
@@ -61,8 +61,50 @@ const desktop = async () => {
   await phase(page, 'contact')
   console.log('desktop ok')
 }
-const phone = async () => {
-  const page = await open({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 })
+const progress = (page) => page.evaluate(() => scrollY / (document.documentElement.scrollHeight - innerHeight))
+const open_ = '.shutter[data-closed="false"]'
+const cities = async () => {
+  const page = await open({ viewport: { width: 1440, height: 900 } })
+  const asked = []
+  page.on('request', (r) => asked.push(r.url()))
+  assert.ok(!(await page.evaluate(() => performance.getEntriesByType('resource').some((r) => r.name.includes('/plates/cities/')))), 'the cities load only when picked')
+  // halfway to the back of the camera in one theme is halfway in the other
+  await at(page, 0.18); await page.waitForTimeout(900)
+  const start = await progress(page)
+  await page.getByRole('button', { name: 'Cities' }).click()
+  await page.waitForSelector('[data-theme="cities"]', { timeout: 30000 })
+  await page.waitForSelector(open_, { state: 'attached' })
+  assert.ok(asked.some((u) => u.includes('/plates/cities/')))
+  assert.ok(page.url().endsWith('?theme=cities'), 'the address opens the same theme')
+  await page.getByRole('button', { name: 'Seasons' }).click()
+  await page.waitForSelector('[data-theme="seasons"]')
+  await page.waitForSelector(open_, { state: 'attached' })
+  assert.ok(Math.abs((await progress(page)) - start) < 0.005, 'switching there and back keeps your place')
+  await page.context().close()
+  // a direct link, then every city by day and night on the way to the prints
+  const direct = await open({ viewport: { width: 1440, height: 900 } }, '/?theme=cities')
+  await direct.evaluate(() => { const el = document.querySelector('.page'), note = () => { const s = `${el.dataset.scene} ${el.dataset.hour}`; if (window.seen.at(-1) !== s) window.seen.push(s) }; window.seen = []; note(); new MutationObserver(note).observe(el, { attributeFilter: ['data-scene', 'data-hour'] }) })
+  await direct.locator('.menu').getByRole('button', { name: 'Gallery' }).click()
+  await phase(direct, 'finder', 25000)
+  await direct.waitForFunction(() => document.querySelector('.brackets')?.dataset.locked === 'true')
+  assert.deepEqual((await direct.evaluate(() => window.seen)).slice(0, 9), ['Times Square', 'Jiufen', 'Las Ramblas'].flatMap((c) => ['day', 'sunset', 'night'].map((h) => `${c} ${h}`)))
+  await direct.waitForTimeout(1200)
+  await direct.getByRole('button', { name: 'Enlarge' }).click()
+  await direct.waitForSelector('dialog[open]')
+  assert.match(await direct.locator('.enlarged a').textContent(), /^Photo by .+, (CC|public)/, 'every borrowed photograph is credited')
+  if (process.env.SHOT) { await direct.waitForTimeout(900); await direct.screenshot({ path: process.env.SHOT.replace('.', '-city.') }) }
+  await direct.context().close()
+  // a theme that cannot load leaves you where you were
+  const broken = await browser.newContext(); const b = await broken.newPage()
+  await b.route('**/plates/cities/**', (r) => r.abort())
+  await b.goto(URL); await b.waitForSelector('[data-status="ready"]', { timeout: 30000 })
+  await b.getByRole('button', { name: 'Cities' }).click()
+  await b.waitForSelector('[role="alert"]')
+  assert.equal(await b.locator('.page').getAttribute('data-theme'), 'seasons')
+  console.log('cities ok')
+}
+const phone = async (path) => {
+  const page = await open({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 }, path)
   for (const p of [0, 0.5, 1]) {
     await at(page, p); await page.waitForTimeout(900)
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `no sideways scroll at ${p}`)
@@ -73,10 +115,13 @@ const calm = async () => {
   const page = await open({ viewport: { width: 1000, height: 700 }, reducedMotion: 'reduce' })
   await page.getByRole('button', { name: 'Look through the viewfinder' }).click()
   await phase(page, 'finder')
+  await page.getByRole('button', { name: 'Cities' }).click()
+  await page.waitForSelector('[data-theme="cities"]', { timeout: 30000 })
+  await phase(page, 'finder')
   console.log('reduced motion ok')
 }
 try {
-  await Promise.all([desktop(), phone(), calm()])
+  await Promise.all([desktop(), cities(), phone(''), phone('/?theme=cities'), calm()])
   assert.deepEqual(errors, [])
   console.log('no console errors')
 } finally { await browser.close() }

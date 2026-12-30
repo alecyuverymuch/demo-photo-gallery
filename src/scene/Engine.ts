@@ -1,44 +1,36 @@
 import {
-  LinearFilter, LinearMipmapLinearFilter, Mesh, NoColorSpace, PerspectiveCamera, PlaneGeometry, PMREMGenerator, Scene, ShaderMaterial,
-  type Texture, UnsignedByteType, Vector2, Vector3, WebGLRenderer, WebGLRenderTarget, AgXToneMapping, type DataTexture,
+  LinearFilter, LinearMipmapLinearFilter, Mesh, NoColorSpace, PerspectiveCamera, PlaneGeometry, PMREMGenerator, Scene, ShaderMaterial, Texture,
+  UnsignedByteType, Vector2, Vector3, WebGLRenderer, WebGLRenderTarget, AgXToneMapping,
 } from 'three'
-import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js'
-import { createTimeline, sceneYear, seasonAt, type Shot } from '../timeline'
-import type { Season } from '../data'
-import { Backdrop } from './Backdrop'
-import { type BoughMeta, Boughs } from './Boughs'
+import { PLANS, type Shot, type Theme } from '../timeline'
 import { Dslr } from './Dslr'
-import { Air, weather } from './look'
-import { Meadow } from './Meadow'
+import type { Shared, WorldAssets } from './load'
+import { Air } from './look'
 import { Spiral } from './Spiral'
 import { Weather } from './Weather'
+import { buildWorld, type World } from './worlds'
 
-export interface Assets {
-  plates: Texture[]; depth: Texture; bark: Texture; leather: Texture; photos: Texture[]
-  env: DataTexture; dslr: GLTF; boughs: BoughMeta; boughsBin: ArrayBuffer
-}
-export interface Frame { shot: Shot; season: Season; snowy: boolean; focus: number; rect: { left: number; top: number; width: number; height: number } | null; hovered: number | null }
+/** One drawn frame, for the page around the canvas. `hour` counts seasons, or times of day across the three cities. */
+export interface Frame { theme: Theme; shot: Shot; hour: number; snowy: boolean; focus: number; rect: { left: number; top: number; width: number; height: number } | null; hovered: number | null }
+
+interface Show { world: World; spiral: Spiral; run: { shot: Shot; tl: gsap.core.Timeline } }
 
 const CAMERA_Z = 6
 const HALF_W = 18 / 26 // half width of the plate at unit distance
 
 export class Engine {
   private renderer: WebGLRenderer
-  private world = new Scene()
   private stage = new Scene()
   private worldCam = new PerspectiveCamera(42.6, 1, 0.1, 60)
   private stageCam = new PerspectiveCamera(28, 1, 0.01, 40)
   private target: WebGLRenderTarget
   private screen: ShaderMaterial
   private air = new Air()
-  private backdrop: Backdrop
-  private boughs: Boughs
-  private meadow
+  private shows: Partial<Record<Theme, Show>> = {}
+  private theme: Theme
+  private sunAt = new Vector2(0.757, 0.82)
   private dslr: Dslr
-  private spiral: Spiral
-  private far: Weather
   private near: Weather
-  private tl = createTimeline()
   private size = new Vector2(1, 1)
   private pointer = new Vector2(0, 0)
   private look = new Vector2()
@@ -53,7 +45,7 @@ export class Engine {
   private hovered: number | null = null
   readonly calm: boolean
 
-  constructor(private canvas: HTMLCanvasElement, a: Assets, private onFrame: (f: Frame) => void) {
+  constructor(private canvas: HTMLCanvasElement, private shared: Shared, first: WorldAssets, private onFrame: (f: Frame) => void) {
     this.calm = matchMedia('(prefers-reduced-motion: reduce)').matches
     this.renderer = new WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' })
     this.renderer.autoClear = false
@@ -63,21 +55,14 @@ export class Engine {
 
     this.target = new WebGLRenderTarget(4, 4, { samples: 4, type: UnsignedByteType, generateMipmaps: true, minFilter: LinearMipmapLinearFilter, magFilter: LinearFilter })
     this.target.texture.colorSpace = NoColorSpace
-    this.air.set(0)
-
-    this.backdrop = new Backdrop(a.plates, a.depth, this.air)
-    this.boughs = new Boughs(a.boughs, a.boughsBin, a.bark, this.air)
-    this.meadow = Meadow.build(this.air)
-    this.far = new Weather({ near: 2.2, far: 14, spread: 0.45, height: 0.85, center: new Vector3(0, 1.6, 0), density: 1, scale: 1 }, this.air, a.boughs.leaf)
-    this.world.add(this.backdrop, this.boughs, ...this.meadow.meshes, this.far)
     this.worldCam.position.set(0, 1.6, 0)
     this.worldCam.rotation.x = (0.5 * Math.PI) / 180
 
     this.screen = new ShaderMaterial({
       depthTest: false, depthWrite: false,
-      uniforms: { tScene: { value: this.target.texture }, uBlur: { value: 0 }, uRes: { value: this.size }, uShade: { value: 1 }, uSun: { value: this.air.sun }, uGlow: { value: 0 }, uSunAt: { value: new Vector2(0.757, 0.82) } },
+      uniforms: { tScene: { value: this.target.texture }, uBlur: { value: 0 }, uRes: { value: this.size }, uShade: { value: 1 }, uSide: { value: 0 }, uTop: { value: 0 }, uSun: { value: this.air.sun }, uGlow: { value: 0 }, uSunAt: { value: this.sunAt } },
       vertexShader: /* glsl */ `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 1., 1.); }`,
-      fragmentShader: /* glsl */ `varying vec2 vUv; uniform sampler2D tScene; uniform float uBlur, uShade, uGlow; uniform vec2 uRes, uSunAt; uniform vec3 uSun;
+      fragmentShader: /* glsl */ `varying vec2 vUv; uniform sampler2D tScene; uniform float uBlur, uShade, uSide, uTop, uGlow; uniform vec2 uRes, uSunAt; uniform vec3 uSun;
         void main(){
           vec3 c;
           if(uBlur < .02) c = texture2D(tScene, vUv).rgb;
@@ -88,7 +73,8 @@ export class Engine {
           float star = pow(abs(sin(an * 4. + .4)), 24.) * exp(-r * 11.) * .26;
           c = 1. - (1. - c) * (1. - clamp(uSun * uGlow * (exp(-r * 13.) * .85 + exp(-r * 3.6) * .34 + star), 0., 1.));
           vec2 e = vUv - .5; c *= 1. - dot(e, e) * .42;
-          c *= 1. - smoothstep(.5, 0., vUv.y) * .5 * uShade;
+          c *= 1. - smoothstep(.5, 0., vUv.y) * .5 * uShade * mix(1., smoothstep(.8, .15, vUv.x), uSide);
+          c *= 1. - smoothstep(.8, 1., vUv.y) * uTop;
           gl_FragColor = vec4(c, 1.);
         }`,
     })
@@ -96,32 +82,57 @@ export class Engine {
     quad.frustumCulled = false
     quad.renderOrder = -10
 
-    this.dslr = new Dslr(a.dslr.scene, a.leather, this.target.texture, this.air)
-    this.spiral = new Spiral(a.photos, this.air)
-    this.near = new Weather({ near: 1.6, far: 8, spread: 0.28, height: 0.56, center: new Vector3(0, 0, CAMERA_Z), density: 0.35, scale: 0.8 }, this.air, a.boughs.leaf)
+    this.dslr = new Dslr(shared.dslr.scene, shared.leather, this.target.texture, this.air)
+    this.near = new Weather({ near: 1.6, far: 8, spread: 0.28, height: 0.56, center: new Vector3(0, 0, CAMERA_Z), density: 0.35, scale: 0.8 }, this.air, shared.meta.leaf)
     this.near.renderOrder = 60
-    this.stage.add(quad, this.dslr, this.spiral, this.near)
+    this.stage.add(quad, this.dslr, this.near)
     this.stageCam.position.z = CAMERA_Z
     const pm = new PMREMGenerator(this.renderer)
-    this.stage.environment = pm.fromEquirectangular(a.env).texture
+    this.stage.environment = pm.fromEquirectangular(shared.env).texture
     this.stage.environmentRotation.y = 2.2
-    a.env.dispose(); pm.dispose()
+    shared.env.dispose(); pm.dispose()
 
     addEventListener('resize', this.resize)
     addEventListener('pointermove', this.move, { passive: true })
     document.addEventListener('visibilitychange', this.wake)
-    this.resize()
-    this.renderer.compile(this.world, this.worldCam)
-    this.renderer.compile(this.stage, this.stageCam)
+    this.theme = first.theme
+    this.add(first)
+    this.show(first.theme, 0)
     this.raf = requestAnimationFrame(this.tick)
   }
 
   /** 0..1 page progress. The engine eases towards it. */
   scroll(p: number) { this.wanted = p }
 
+  /** Builds a theme's world without showing it. */
+  add(a: WorldAssets) {
+    const plan = PLANS[a.theme]
+    const world = buildWorld(a, this.shared, this.air, this.sunAt)
+    const spiral = new Spiral(plan.photos, a.photos, this.air)
+    spiral.visible = false
+    this.stage.add(spiral)
+    this.shows[a.theme] = { world, spiral, run: plan.create() }
+    for (const t of Object.values(a).flat()) if (t instanceof Texture) this.renderer.initTexture(t)
+    this.renderer.compile(world.scene, this.worldCam)
+    this.renderer.compile(this.stage, this.stageCam)
+  }
+
+  has(theme: Theme) { return !!this.shows[theme] }
+
+  /** Cuts to a theme at a point on its own timeline. */
+  show(theme: Theme, p: number) {
+    if (this.shows[this.theme]) this.shows[this.theme]!.spiral.visible = false
+    this.theme = theme
+    this.wanted = this.current = p
+    this.hovered = null
+    this.dslr.engrave(theme)
+    this.near.matchTrees(theme === 'cities')
+    this.resize()
+  }
+
   /** Which print is under a point in CSS pixels. */
   hit(x: number, y: number) {
-    return this.spiral.pick(new Vector2((x / innerWidth) * 2 - 1, 1 - (y / innerHeight) * 2), this.stageCam)
+    return this.shows[this.theme]!.spiral.pick(new Vector2((x / innerWidth) * 2 - 1, 1 - (y / innerHeight) * 2), this.stageCam)
   }
 
   private wake = () => { this.last = 0 }
@@ -142,11 +153,8 @@ export class Engine {
     this.worldCam.aspect = this.stageCam.aspect = aspect
     this.worldCam.updateProjectionMatrix()
     this.stageCam.updateProjectionMatrix()
-    this.backdrop.resize(aspect)
-    this.boughs.resize(this.worldCam.fov, aspect)
-    this.meadow.uniforms.uSpread.value = Math.min(1, aspect / 1.6)
+    this.shows[this.theme]?.world.resize(aspect, this.worldCam.fov)
     this.dslr.resize(this.size, aspect)
-    this.far.resize(aspect)
     this.near.resize(aspect)
   }
 
@@ -169,49 +177,40 @@ export class Engine {
   }
 
   private draw(dt: number) {
-    const { shot, tl } = this.tl
+    const { world, spiral, run: { shot, tl } } = this.shows[this.theme]!
     tl.progress(this.current)
-    const year = sceneYear(shot), season = seasonAt(year)
+    const hour = PLANS[this.theme].scene(shot)
     const aspect = this.size.x / this.size.y
     const ease = 1 - Math.exp(-dt * 4)
     const calm = this.calm
     this.look.x += ((calm ? 0 : this.pointer.x) - this.look.x) * ease
     this.look.y += ((calm ? 0 : -this.pointer.y) - this.look.y) * ease
 
-    this.air.set(year)
-    const w = weather(year)
-    const wind = calm ? 0 : 0.85 + w.leaves * 0.7 + w.rain * 0.35 - w.snow * 0.45
+    const w = world.update(hour, this.time, shot, this.look, calm)
     const inside = Math.min(1, shot.spiral)
-    const shift = new Vector2(this.look.x * 0.014 + (shot.turn + 0.6) * 0.002, -this.look.y * 0.006)
-
-    this.backdrop.update(year, this.time, this.air, w.rain, shift, shot.zoom)
-    this.boughs.update(year, this.time, wind, w.settled, w.rain, this.air.light, -this.look.x * 0.05)
-    const mu = this.meadow.uniforms
-    mu.uTime.value = this.time; mu.uWind.value = wind; mu.uYear.value = ((year % 4) + 4) % 4; mu.uSnow.value = w.settled; mu.uLight.value = this.air.light
     this.worldCam.position.x = this.look.x * 0.05
-    this.far.update(calm ? { snow: 0, rain: 0, leaves: 0, motes: 0 } : w, this.time, wind)
-    this.near.update(calm ? { snow: 0, rain: 0, leaves: 0, motes: 0 } : { ...w, motes: 0 }, this.time + 40, wind)
+    this.near.update(calm ? { snow: 0, rain: 0, leaves: 0, motes: 0 } : { ...w, motes: 0 }, this.time + 40, w.wind)
 
-    this.dslr.update(shot.turn, shot.zoom, this.time, this.look, CAMERA_Z, aspect, w.settled, w.rain, season, calm)
-    this.spiral.update(shot.index, shot.spiral, shot.outro, aspect, CAMERA_Z, this.hovered, this.look, dt)
+    this.dslr.update(shot.turn, shot.zoom, this.time, this.look, CAMERA_Z, aspect, w.settled, w.rain, w.label, calm)
+    spiral.update(shot.index, shot.spiral, shot.outro, aspect, CAMERA_Z, this.hovered, this.look, dt)
     this.stage.environmentIntensity = this.air.env
-    this.screen.uniforms.uBlur.value = inside * 0.55 * (1 - shot.outro)
+    this.screen.uniforms.uBlur.value = inside * (0.55 + w.soft) * (1 - shot.outro)
     this.screen.uniforms.uGlow.value = this.air.glow ** 2 * (1 - inside * 0.45)
-    const cover = this.backdrop.material.uniforms.uCover.value as Vector2
-    this.screen.uniforms.uSunAt.value.set(0.5 + 0.257 / cover.x / 0.955, 0.5 + 0.32 / cover.y / 0.955)
-    this.screen.uniforms.uShade.value = 1 - w.settled * 0.85
+    this.screen.uniforms.uShade.value = w.shade
+    this.screen.uniforms.uTop.value = w.side * 0.5 // keeps the menu readable against a pale sky
+    this.screen.uniforms.uSide.value = w.side * (aspect > 1 ? 1 : 0)
 
     this.renderer.setRenderTarget(this.target)
     this.renderer.clear()
-    this.renderer.render(this.world, this.worldCam)
+    this.renderer.render(world.scene, this.worldCam)
     this.renderer.setRenderTarget(null)
     this.renderer.clear()
     this.renderer.render(this.stage, this.stageCam)
 
     const active = shot.spiral > 0.9 && shot.outro < 0.05
-    this.hovered = active && this.pointerOn ? this.spiral.pick(this.pointer, this.stageCam) : null
+    this.hovered = active && this.pointerOn ? spiral.pick(this.pointer, this.stageCam) : null
     const focus = Math.round(shot.index)
-    this.onFrame({ shot, season, snowy: w.settled > 0.6, focus, hovered: this.hovered, rect: active ? this.spiral.rect(focus, this.stageCam, innerWidth, innerHeight) : null })
+    this.onFrame({ theme: this.theme, shot, hour, snowy: w.settled > 0.6, focus, hovered: this.hovered, rect: active ? spiral.rect(focus, this.stageCam, innerWidth, innerHeight) : null })
   }
 
   dispose() {
@@ -219,7 +218,7 @@ export class Engine {
     removeEventListener('resize', this.resize)
     removeEventListener('pointermove', this.move)
     document.removeEventListener('visibilitychange', this.wake)
-    this.tl.tl.kill()
+    for (const s of Object.values(this.shows)) s.run.tl.kill()
     this.target.dispose()
     this.renderer.dispose()
   }

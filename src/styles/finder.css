@@ -32,6 +32,7 @@
 .enlarged img { min-height: 0; height: 100%; width: 100%; object-fit: contain; }
 .enlarged-foot { width: 100%; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.25rem 2rem; }
 .enlarged-foot strong { font-weight: 600; font-size: 1.125rem; margin-right: 0.75rem; }
+.enlarged-foot p a { margin-left: 0.75rem; text-underline-offset: 0.3em; }
 .enlarged-foot div { display: flex; gap: 1.5rem; }
 
 @media (max-width: 720px) {

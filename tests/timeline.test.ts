@@ -1,12 +1,15 @@
 import { existsSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
+import { CITY_PHOTOS } from '../src/cities'
 import { PHOTOS, SEASONS, type Season } from '../src/data'
-import { createTimeline, dwell, LENGTH, progressForPhoto, sceneYear, seasonAt, TURN, type Shot } from '../src/timeline'
+import { dwell, momentAt, PLANS, sameMoment, sceneYear, seasonAt, type Shot, type Theme } from '../src/timeline'
 
+const { length: LENGTH, turn: TURN, photoAt: progressForPhoto } = PLANS.seasons
+const createTimeline = PLANS.seasons.create
 const progressForSeason = (s: Season) => ((SEASONS.indexOf(s) / 3) * TURN) / LENGTH
 
-const at = (p: number) => {
-  const { shot, tl } = createTimeline()
+const at = (p: number, theme: Theme = 'seasons') => {
+  const { shot, tl } = PLANS[theme].create()
   tl.progress(p)
   return shot
 }
@@ -38,7 +41,7 @@ describe('scroll timeline', () => {
       const s = at(progressForPhoto(i))
       expect(s.index).toBeCloseTo(i, 4)
       const y = sceneYear(s)
-      expect(seasonAt(y)).toBe(p.season)
+      expect(seasonAt(y)).toBe(p.set)
       expect(y).toBeCloseTo(Math.round(y), 5)
     })
   })
@@ -61,6 +64,39 @@ describe('scroll timeline', () => {
   })
 })
 
+describe('cities timeline', () => {
+  const { length, turn, photoAt, scene, create } = PLANS.cities
+  it('lasts as long as the page assumes', () => expect(create().tl.duration()).toBeCloseTo(length, 5))
+  it('visits every city by day, sunset and night before the finder', () => {
+    const seen: number[] = []
+    for (let p = 0; p <= turn / length; p += 0.0005) { const n = Math.round(scene(at(p, 'cities'))); if (seen.at(-1) !== n) seen.push(n) }
+    expect(seen).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8])
+  })
+  it('puts each print in front of its own city, by day or by night', () => {
+    const place: Record<string, string> = { 'Times Square': 'New York', Jiufen: 'Jiufen', 'Las Ramblas': 'Barcelona' }
+    CITY_PHOTOS.forEach((p, i) => {
+      const h = scene(at(photoAt(i), 'cities'))
+      expect(h).toBeCloseTo(Math.round(h), 5)
+      expect(place[momentAt(h).city]).toBe(p.set)
+      expect(momentAt(h).time).toBe(i % 6 < 3 ? 'day' : 'night')
+    })
+  })
+  it('never jumps or runs back', () => {
+    const { shot, tl } = create()
+    let last = 0
+    for (let p = 0; p <= 1; p += 0.0005) { tl.progress(p); const h = scene(shot); expect(h - last).toBeGreaterThanOrEqual(-1e-6); expect(h - last).toBeLessThan(0.1); last = h }
+  })
+})
+
+it('changing theme keeps the same stage of the page, and changing back returns to the same place', () => {
+  for (const p of [0, 0.1, 0.3, 0.5, 0.8, 0.97, 1]) {
+    const q = sameMoment(p, 'seasons', 'cities')
+    expect(sameMoment(q, 'cities', 'seasons')).toBeCloseTo(p, 6)
+    const a = at(p), b = at(q, 'cities')
+    expect(b.zoom).toBeCloseTo(a.zoom, 1); expect(b.outro).toBeCloseTo(a.outro, 1)
+  }
+})
+
 it('dwell holds on whole numbers and never goes backwards', () => {
   expect(dwell(2.1)).toBe(2)
   expect(dwell(2.9)).toBe(3)
@@ -69,7 +105,7 @@ it('dwell holds on whole numbers and never goes backwards', () => {
 })
 
 it('has a file and a description for every photo', () => {
-  for (const p of PHOTOS) {
+  for (const p of [...PHOTOS, ...CITY_PHOTOS]) {
     expect(existsSync(`public/photos/${p.file}.webp`), p.file).toBe(true)
     expect(p.alt.length).toBeGreaterThan(20)
   }

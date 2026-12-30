@@ -32,6 +32,7 @@ M = dict(
     rubber=mat('rubber', (0.012, 0.012, 0.012), 0.8), lens=mat('lens', (0.018, 0.018, 0.019), 0.38),
     metal=mat('metal', (0.62, 0.62, 0.63), 0.28, 1.0), red=mat('red', (0.55, 0.015, 0.012), 0.35),
     button=mat('button', (0.02, 0.02, 0.021), 0.32), paint=mat('paint', (0.75, 0.75, 0.73), 0.5),
+    ring_seasons=mat('ring_seasons', (0.75, 0.75, 0.73), 0.5), ring_cities=mat('ring_cities', (0.75, 0.75, 0.73), 0.5),
     glass=mat('glass', (0.02, 0.03, 0.03), 0.04), lcd=mat('lcd', (0.01, 0.01, 0.01), 0.08),
     finder=mat('finder', (0.01, 0.01, 0.01), 0.1), dark=mat('dark', (0.004, 0.004, 0.004), 0.6),
 )
@@ -227,14 +228,14 @@ def dome(name, r, y, bulge, m='glass'):
 dome('glass_front', 0.328, -1.10, 0.055)
 dome('glass_mid', 0.235, -1.00, 0.05)
 dome('glass_rear', 0.13, -0.86, 0.05)
-# the year is engraved around the front ring in place of a maker's name
-ring = 'SUMMER     FALL     WINTER     SPRING     24-105mm  1:4     '
-for i, ch in enumerate(ring):
+# the year, or the itinerary, is engraved around the front ring in place of a maker's name; the site shows one
+RINGS = {'ring_seasons': 'SUMMER     FALL     WINTER     SPRING     24-105mm  1:4     ', 'ring_cities': 'NEW YORK      JIUFEN      BARCELONA      24-105mm  1:4      '}
+for which, ring, i, ch in ((w, r, i, ch) for w, r in RINGS.items() for i, ch in enumerate(r)):
     if ch == ' ':
         continue
     a = math.radians(158) - 2 * math.pi * i / len(ring)
     q = 0.370
-    o = text(ch, (0.04 + math.cos(a) * q, -1.1835, -0.08 + math.sin(a) * q), 0.043, 'paint', (0, 0, 0), 0.001, bold=0.0004)
+    o = text(ch, (0.04 + math.cos(a) * q, -1.1835, -0.08 + math.sin(a) * q), 0.043, which, (0, 0, 0), 0.001, bold=0.0004)
     o.rotation_mode = 'XYZ'; o.rotation_euler = (math.pi / 2 + 0.0, 0, 0)
     from mathutils import Matrix
     tilt = Matrix.Translation((0.04 + math.cos(a) * q, -1.1835, -0.08 + math.sin(a) * q)) @ Matrix.Rotation(-(a - math.pi / 2), 4, 'Y') @ Matrix.Rotation(math.pi / 2 + 0.42, 4, 'X')

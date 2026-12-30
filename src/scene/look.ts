@@ -1,7 +1,7 @@
 import { Color, Vector3 } from 'three'
 
 /** Light and air for each plate. All colours are display-referred sRGB. */
-interface Look {
+export interface Look {
   skyTop: string; skyLow: string; fog: string; sun: string
   fogAmount: number; glow: number; clouds: number
   leafA: string; leafB: string; light: number; ambient: string
@@ -30,21 +30,29 @@ export function plateAt(year: number) {
 
 const c = (s: string) => new Color().setStyle(s, 'srgb-linear') // keep display values, no conversion
 
+const TINTS = ['skyTop', 'skyLow', 'fog', 'sun', 'leafA', 'leafB', 'ambient'] as const
+
 export class Air {
   skyTop = new Color(); skyLow = new Color(); fog = new Color(); sun = new Color()
   leafA = new Color(); leafB = new Color(); ambient = new Color()
   fogAmount = 0; glow = 0; clouds = 0; light = 0; key = 0; env = 0
-  private cols = PLATES.map((p) => {
-    const l = LOOKS[p]
-    return { skyTop: c(l.skyTop), skyLow: c(l.skyLow), fog: c(l.fog), sun: c(l.sun), leafA: c(l.leafA), leafB: c(l.leafB), ambient: c(l.ambient) }
-  })
+  private cols = new Map<Look, Record<(typeof TINTS)[number], Color>>()
+
+  private of(l: Look) {
+    let v = this.cols.get(l)
+    if (!v) this.cols.set(l, (v = Object.fromEntries(TINTS.map((k) => [k, c(l[k])])) as Record<(typeof TINTS)[number], Color>))
+    return v
+  }
+
+  mix(la: Look, lb: Look, t: number) {
+    const a = this.of(la), b = this.of(lb)
+    for (const k of TINTS) this[k].copy(a[k]).lerp(b[k], t)
+    for (const k of ['fogAmount', 'glow', 'clouds', 'light', 'key', 'env'] as const) this[k] = la[k] + (lb[k] - la[k]) * t
+  }
 
   set(year: number) {
     const { from, to, t } = plateAt(year)
-    const a = this.cols[from], b = this.cols[to]
-    for (const k of ['skyTop', 'skyLow', 'fog', 'sun', 'leafA', 'leafB', 'ambient'] as const) this[k].copy(a[k]).lerp(b[k], t)
-    const la = LOOKS[PLATES[from]], lb = LOOKS[PLATES[to]]
-    for (const k of ['fogAmount', 'glow', 'clouds', 'light', 'key', 'env'] as const) this[k] = la[k] + (lb[k] - la[k]) * t
+    this.mix(LOOKS[PLATES[from]], LOOKS[PLATES[to]], t)
   }
 }
 

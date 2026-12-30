@@ -1,5 +1,5 @@
 import { DoubleSide, Group, LinearFilter, LinearMipmapLinearFilter, Mesh, PlaneGeometry, type Camera, Raycaster, ShaderMaterial, type Texture, type Vector2, Vector3 } from 'three'
-import { PHOTOS } from '../data'
+import type { Photo } from '../data'
 import { dwell } from '../timeline'
 import type { Air } from './look'
 
@@ -13,12 +13,13 @@ export class Spiral extends Group {
   readonly prints: Mesh<PlaneGeometry, ShaderMaterial>[]
   private helix = new Group()
   private ray = new Raycaster()
-  private hover = PHOTOS.map(() => 0)
+  private hover: number[]
   private corner = new Vector3()
 
-  constructor(textures: Texture[], air: Air) {
+  constructor(photos: Photo[], textures: Texture[], air: Air) {
     super()
-    this.prints = PHOTOS.map((p, i) => {
+    this.hover = photos.map(() => 0)
+    this.prints = photos.map((p, i) => {
       const t = textures[i]
       t.minFilter = LinearMipmapLinearFilter
       t.magFilter = LinearFilter
