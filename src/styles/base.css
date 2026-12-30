@@ -63,12 +63,10 @@ a { color: inherit; }
 .contact p { margin: 1.2rem 0 1.6rem; font-size: 1.2rem; }
 .contact small { display: block; margin-top: 2.2rem; max-width: 52ch; font-size: 0.875rem; }
 
-/* two blades meet while the scene behind them changes */
-.shutter { position: fixed; inset: 0; z-index: 4; pointer-events: none; overflow: hidden; }
-.shutter i { position: absolute; inset: 0 0 49.9%; background: #070906; transform: translateY(-101%); transition: transform 0.46s var(--out); }
-.shutter i + i { inset: 49.9% 0 0; transform: translateY(101%); }
-.shutter[data-closed='true'] { pointer-events: auto; }
-.shutter[data-closed='true'] i { transform: none; transition: transform 0.32s cubic-bezier(0.7, 0, 0.84, 0); }
+/* lens blades meet while the scene behind them changes */
+.aperture { position: fixed; inset: 0; z-index: 4; width: 100%; height: 100%; pointer-events: none; visibility: hidden; }
+.aperture path { stroke: #3d4441; stroke-width: 0.3; stroke-linejoin: round; }
+.aperture[data-closed='true'] { pointer-events: auto; }
 .loading.late { opacity: 0; animation: late 0.3s 0.7s forwards; }
 @keyframes late { to { opacity: 1; } }
 
@@ -92,6 +90,5 @@ a { color: inherit; }
   .intro p { margin: 0.8rem 0 1.2rem; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .shutter i, .shutter[data-closed='true'] i { transition: none; }
   .intro, .contact, .intro p { transition: opacity 0.2s; transform: none; animation: none; }
 }

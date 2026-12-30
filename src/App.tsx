@@ -6,6 +6,7 @@ import { OPENINGS } from './cities'
 import { EMAIL, VISITS } from './data'
 import type { Engine, Frame } from './scene/Engine'
 import { momentAt, PLANS, sameMoment, seasonAt, type Theme, VH_PER_UNIT } from './timeline'
+import { Aperture, CLOSE } from './ui/Aperture'
 import { Enlarged } from './ui/Enlarged'
 import { Fallback } from './ui/Fallback'
 import { Finder, type FinderHandle } from './ui/Finder'
@@ -30,7 +31,7 @@ export function App() {
   const frame = useRef<Frame | null>(null)
   const [status, setStatus] = useState<Status>('loading')
   const [theme, setTheme] = useState<Theme>(fromAddress)
-  /** the theme being loaded behind the closed shutter */
+  /** the theme being loaded behind the closed aperture */
   const [next, setNext] = useState<Theme | null>(null)
   const [missed, setMissed] = useState<Theme | null>(null)
   const [hour, setHour] = useState(0)
@@ -98,7 +99,7 @@ export function App() {
     return () => { gone = true; engine.current?.dispose(); engine.current = null }
   }, [])
 
-  /** Closes the shutter, changes the world behind it and opens again at the same point in the scroll. */
+  /** Closes the aperture, changes the world behind it and opens again at the same point in the scroll. */
   const swap = useCallback(async (to: Theme) => {
     const e = engine.current, from = live.current
     if (!e || busy.current || to === from) return
@@ -108,10 +109,10 @@ export function App() {
     setMissed(null)
     setNext(to)
     try {
-      await Promise.all([wait(calm ? 0 : 380), e.has(to) ? null : import('./scene/load').then(async ({ loadWorld, Progress }) => {
+      await Promise.all([wait(calm ? 0 : CLOSE * 1000 + 40), e.has(to) ? null : import('./scene/load').then(async ({ loadWorld, Progress }) => {
         const files = new Progress((p) => { if (progressText.current) progressText.current.textContent = `${Math.round(p * 100)}%` })
         const world = await loadWorld(to, files)
-        await wait(calm ? 0 : 380) // never upload textures while the blades are moving
+        await wait(calm ? 0 : CLOSE * 1000 + 40) // never upload textures while the blades are moving
         e.add(world)
       })])
       const p = sameMoment(progress(), from, to)
@@ -221,7 +222,7 @@ export function App() {
 
       {open && <Enlarged photos={photos} index={open.index} from={open.from} onClose={() => setOpen(null)} onChange={(i) => { setOpen({ index: i, from: null }); goTo(photoAt(i), false) }} />}
 
-      <div className="shutter" data-closed={next !== null} aria-hidden="true"><i /><i /></div>
+      <Aperture closed={next !== null} />
       {status === 'loading' && <div className="loading" role="status">{cities ? 'Loading Times Square' : 'Loading the clearing'} <span ref={progressText}>0%</span></div>}
       {next && <div className="loading late" role="status">Loading {next} <span ref={progressText} /></div>}
       {missed && <div className="loading" role="alert">{missed === 'cities' ? 'Cities' : 'Seasons'} did not load. Check your connection and pick it again.</div>}

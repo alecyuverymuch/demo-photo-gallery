@@ -62,7 +62,7 @@ const desktop = async () => {
   console.log('desktop ok')
 }
 const progress = (page) => page.evaluate(() => scrollY / (document.documentElement.scrollHeight - innerHeight))
-const open_ = '.shutter[data-closed="false"]'
+const open_ = '.aperture[data-closed="false"]'
 const cities = async () => {
   const page = await open({ viewport: { width: 1440, height: 900 } })
   const asked = []

@@ -12,7 +12,7 @@ A scroll-driven 3D portfolio for a fictional photographer. The scene behind a DS
 ## How it works
 
 - Every scene is modelled in Blender and path-traced from one viewpoint, once per season or time of day, with a depth map. Shaders blend between the renders and add parallax, wind and mist, changing billboards, swaying lanterns, and lights that come on one after another.
-- Switching theme closes a shutter, loads the other scene and reopens at the same point in the scroll. A theme's files load only when you pick it.
+- Switching theme closes a lens aperture, loads the other scene and reopens at the same point in the scroll. A theme's files load only when you pick it.
 - The oak branches, foreground grass and flowers, rain, snow and falling leaves are drawn live with Three.js.
 - One GSAP timeline maps scroll position to everything on screen, so the page plays the same forwards and backwards.
 - The camera's rear screen and viewfinder show the live scene, which hides the cut into the gallery.
