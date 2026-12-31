@@ -1,8 +1,9 @@
 import { existsSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
+import { ACTION_PHOTOS, ACTS } from '../src/action'
 import { CITY_PHOTOS } from '../src/cities'
 import { PHOTOS, SEASONS, type Season } from '../src/data'
-import { dwell, momentAt, PLANS, sameMoment, sceneYear, seasonAt, type Shot, type Theme } from '../src/timeline'
+import { dwell, momentAt, PLANS, playhead, sameMoment, sceneYear, seasonAt, type Shot, stopped, type Theme } from '../src/timeline'
 
 const { length: LENGTH, turn: TURN, photoAt: progressForPhoto } = PLANS.seasons
 const createTimeline = PLANS.seasons.create
@@ -88,6 +89,36 @@ describe('cities timeline', () => {
   })
 })
 
+describe('action timeline', () => {
+  const { length, turn, photoAt, scene, create } = PLANS.action
+  const headAt = (p: number) => { const s = at(p, 'action'); return playhead(scene(s), stopped(s)) }
+  it('lasts as long as the page assumes', () => expect(create().tl.duration()).toBeCloseTo(length, 5))
+  it('plays every frame in order and freezes each scene once', () => {
+    const seen: number[][] = [[], [], []], froze: number[] = []
+    for (let p = 0; p <= turn / length; p += 0.0002) {
+      const h = headAt(p), list = seen[h.scene]
+      if (list.at(-1) !== h.frame) { expect(h.frame).toBeGreaterThan(list.at(-1) ?? -1); list.push(h.frame) }
+      if (h.held > 0.5) { expect(h.frame).toBe(ACTS[h.scene].peak); if (froze.at(-1) !== h.scene) froze.push(h.scene) }
+    }
+    expect(froze).toEqual([0, 1, 2])
+    expect(seen[0]).toHaveLength(48); expect(seen[1]).toHaveLength(48); expect(seen[2].at(-1)).toBe(ACTS[2].peak)
+  })
+  it('hides every change of scene behind the closed shutter', () => {
+    let last = headAt(0)
+    for (let p = 0; p <= 1; p += 0.0001) {
+      const h = headAt(p)
+      if (h.scene !== last.scene) { expect(Math.abs(h.curtain - 0.5)).toBeLessThan(0.06); expect(Math.abs(last.curtain - 0.5)).toBeLessThan(0.06) }
+      last = h
+    }
+  })
+  it('puts each print in front of its own frozen scene', () => {
+    ACTION_PHOTOS.forEach((_, i) => {
+      const h = headAt(photoAt(i))
+      expect(h).toMatchObject({ scene: Math.floor(i / 6), frame: ACTS[Math.floor(i / 6)].peak, held: 1, curtain: 0 })
+    })
+  })
+})
+
 it('changing theme keeps the same stage of the page, and changing back returns to the same place', () => {
   for (const p of [0, 0.1, 0.3, 0.5, 0.8, 0.97, 1]) {
     const q = sameMoment(p, 'seasons', 'cities')
@@ -105,8 +136,15 @@ it('dwell holds on whole numbers and never goes backwards', () => {
 })
 
 it('has a file and a description for every photo', () => {
-  for (const p of [...PHOTOS, ...CITY_PHOTOS]) {
+  for (const p of [...PHOTOS, ...CITY_PHOTOS, ...ACTION_PHOTOS]) {
     expect(existsSync(`public/photos/${p.file}.webp`), p.file).toBe(true)
     expect(p.alt.length).toBeGreaterThan(20)
+  }
+})
+
+it('has every frame, still and depth map for wide and upright screens', () => {
+  for (const shape of ['wide', 'tall']) for (const a of ACTS) {
+    for (let i = 0; i < a.frames; i++) if (i !== a.peak) expect(existsSync(`public/action/${shape}/${a.key}_${i}.webp`), `${a.key} ${i}`).toBe(true)
+    for (const n of ['peak', 'depth']) expect(existsSync(`public/action/${shape}/${a.key}_${n}.webp`)).toBe(true)
   }
 })

@@ -1,12 +1,13 @@
 import gsap from 'gsap'
+import { ACTS, ACTION_PHOTOS } from './action'
 import { CITIES, CITY_PHOTOS } from './cities'
 import { PHOTOS, SEASONS, type Season } from './data'
 
-export type Theme = 'seasons' | 'cities'
+export type Theme = 'seasons' | 'cities' | 'action'
 
 /** Everything the scene needs, as a pure function of scroll. */
 export interface Shot {
-  /** Seasons: 0 summer to 3 spring, then round again. Cities: 0 day, 1 sunset, 2 night, 3 the next city's morning. */
+  /** Seasons: 0 summer to 3 spring, then round again. Cities: 0 day, 1 sunset, 2 night, 3 the next city's morning. Action: 0 to 1 is the dunk, 1 to 2 the wedding, 2 to 3 the race. */
   year: number
   /** camera yaw: 0 lens to viewer, PI back to viewer */
   turn: number
@@ -27,7 +28,8 @@ const OUTRO = 2.2
 /** viewport heights scrolled per timeline unit */
 export const VH_PER_UNIT = 0.7
 
-const smooth = (x: number) => { const v = Math.min(1, Math.max(0, x)); return v * v * (3 - 2 * v) }
+const clamp = (x: number) => Math.min(1, Math.max(0, x))
+const smooth = (x: number) => { const v = clamp(x); return v * v * (3 - 2 * v) }
 
 /** Lingers on whole numbers so each photo and each scene gets its moment. */
 export function dwell(x: number, hold = 0.5) {
@@ -62,6 +64,42 @@ export function sceneHour(s: Shot) {
   const set = Math.min(5, Math.floor(s.index / 3))
   const next = CITY_SETS[Math.min(5, set + 1)]
   return CITY_SETS[set] + (next - CITY_SETS[set]) * smooth((s.index - set * 3 - 2.05) / 0.9)
+}
+
+export interface Playhead {
+  /** 0 dunk, 1 wedding, 2 race */
+  scene: number
+  frame: number
+  /** 1 while the moment is frozen */
+  held: number
+  /** 0..1 as the shutter curtains cross the frame between two scenes */
+  curtain: number
+}
+const PEAK_FROM = 0.46, PEAK_TO = 0.62, CUT = 0.05
+
+/** Which frame of which scene to show. In the gallery only the frozen frames appear. */
+export function playhead(beat: number, frozen = false): Playhead {
+  const n = Math.floor(beat + 1e-9), u = Math.max(0, beat - n), scene = n % 3
+  const { frames, peak } = ACTS[scene]
+  const wide = frozen ? 0.3 : CUT
+  const curtain = u > 1 - wide ? (u - 1 + wide) / wide / 2 : u < wide && beat > wide ? 0.5 + u / wide / 2 : 0
+  if (frozen) return { scene, frame: peak, held: 1, curtain }
+  const t = (u - CUT) / (PEAK_FROM - CUT), after = (u - PEAK_TO) / (1 - CUT - PEAK_TO)
+  // eases into the peak and away from it, on top of frames already packed closer there
+  const frame = u < PEAK_FROM ? peak * Math.sin((clamp(t) * Math.PI) / 2) : peak + (frames - 1 - peak) * (1 - Math.cos((clamp(after) * Math.PI) / 2))
+  const held = smooth((u - PEAK_FROM + 0.01) / 0.03) * (1 - smooth((u - PEAK_TO + 0.02) / 0.03))
+  return { scene, frame: Math.round(frame), held, curtain }
+}
+
+/** Behind the prints everything stays frozen. */
+export const stopped = (s: Shot) => s.zoom >= 1 && s.outro === 0
+
+/** The dunk, the wedding and the race behind six prints each, always at their peak. */
+export function sceneBeat(s: Shot) {
+  if (s.index <= 0) return s.year
+  if (s.outro > 0) return 5.54 + s.outro * 0.38 // the last car leaves as the words arrive
+  const set = Math.min(2, Math.floor(s.index / 6))
+  return set === 2 ? 5.54 : 3.54 + set + smooth((s.index - set * 6 - 5.05) / 0.9)
 }
 
 export interface Plan {
@@ -107,6 +145,11 @@ export const PLANS: Record<Theme, Plan> = {
   cities: plan(CITY_PHOTOS, 14, sceneHour, (tl, shot, gallery) => {
     tl.to(shot, { year: 8, duration: 13.4 }, 0)
       .to(shot, { year: 9, duration: 2.6 }, gallery - 2.8)
+  }),
+  // two whole moments and the start of a third, frozen while the eye comes to the finder
+  action: plan(ACTION_PHOTOS, 14, sceneBeat, (tl, shot, gallery) => {
+    tl.to(shot, { year: 2.54, duration: 13.4 }, 0)
+      .to(shot, { year: 3.54, duration: 1.3, ease: 'sine.inOut' }, gallery - 1.35)
   }),
 }
 

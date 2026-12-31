@@ -23,7 +23,7 @@ a { color: inherit; }
 [data-status='loading'] .stage { opacity: 0; }
 .page { transition: color 0.6s; color: var(--ink); }
 .page[data-snow='true'] { --ink: #17212b; }
-.page[data-theme='cities'] { --bark: #10131c; }
+.page[data-theme='cities'], .page[data-theme='action'] { --bark: #10131c; }
 .page[data-scene='Times Square'] { --lcd: #8fd3ff; --af: #ff5a4a; }
 .page[data-scene='Jiufen'] { --lcd: #ffb36b; --af: #ff4527; }
 .page[data-scene='Las Ramblas'] { --lcd: #ffd98a; --af: #ff7a3c; }

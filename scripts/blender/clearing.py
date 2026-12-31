@@ -32,6 +32,13 @@ LEAF = {  # ramp over a random value per leaf
     'winter': [(0.12, 0.06, 0.03)] * 3,
     'spring': [(0.15, 0.22, 0.05), (0.22, 0.30, 0.07), (0.32, 0.36, 0.11)],
 }
+BIRCH = {  # smaller, paler leaves that turn gold earlier than the oaks
+    'summer': [(0.075, 0.14, 0.028), (0.12, 0.21, 0.04), (0.20, 0.27, 0.06)],
+    'fall': [(0.52, 0.33, 0.035), (0.62, 0.44, 0.06), (0.36, 0.33, 0.06)],
+    'late': [(0.36, 0.22, 0.05)] * 3,
+    'winter': [(0.12, 0.06, 0.03)] * 3,
+    'spring': [(0.20, 0.30, 0.06), (0.30, 0.40, 0.09), (0.38, 0.42, 0.14)],
+}
 LEAF_KEEP = {'summer': 1.0, 'fall': 0.86, 'late': 0.05, 'winter': 0.0, 'spring': 0.62}
 LEAF_SIZE = {'summer': 1.0, 'fall': 0.98, 'late': 0.9, 'winter': 1.0, 'spring': 0.74}
 GRASS = {  # (root, tip, dry tip, dry amount)
@@ -87,11 +94,14 @@ def foliage(N, L, color, rough=0.5, trans=0.5):
     bright.inputs['Saturation'].default_value = 1.08
     L(color, p.inputs['Base Color']); L(color, bright.inputs['Color'])
     L(bright.outputs[0], t.inputs['Color'])
+    # some leaves are waxy, some dull, so the light breaks up across a crown
+    g = N('ShaderNodeNewGeometry'); mr = N('ShaderNodeMapRange'); mr.inputs[3].default_value = rough * 0.62; mr.inputs[4].default_value = min(1, rough * 1.5)
+    L(g.outputs['Random Per Island'], mr.inputs[0]); L(mr.outputs[0], p.inputs['Roughness'])
     L(p.outputs[0], mix.inputs[1]); L(t.outputs[0], mix.inputs[2])
     return mix.outputs[0]
 
 
-def mat_leaf(name, tint=1.0):
+def mat_leaf(name, tint=1.0, cols=None):
     m, nt, N, L, o = material(name)
     a = N('ShaderNodeAttribute', attribute_name='rnd')
     oi = N('ShaderNodeObjectInfo')
@@ -99,14 +109,14 @@ def mat_leaf(name, tint=1.0):
     L(oi.outputs['Random'], add.inputs[0]); add.inputs[1].default_value = 0.6
     half = N('ShaderNodeMath', operation='MULTIPLY'); half.inputs[1].default_value = 0.4
     L(a.outputs['Fac'], half.inputs[0]); L(half.outputs[0], add.inputs[2])
-    c = ramp(N, [tuple(x * tint for x in col) for col in LEAF[S]])
+    c = ramp(N, [tuple(x * tint for x in col) for col in (cols or LEAF)[S]])
     L(add.outputs[0], c.inputs[0])
     L(foliage(N, L, c.outputs[0], 0.42), o.inputs[0])
     return m
 
 
-def mat_bark():
-    m, nt, N, L, o = material('bark')
+def mat_bark(birch=False):
+    m, nt, N, L, o = material('birch' if birch else 'bark')
     tc = N('ShaderNodeTexCoord')
     n = N('ShaderNodeTexNoise'); n.inputs['Scale'].default_value = 9; n.inputs['Detail'].default_value = 8
     L(tc.outputs['UV'], n.inputs['Vector'])
@@ -116,6 +126,18 @@ def mat_bark():
     b = N('ShaderNodeBump'); b.inputs['Strength'].default_value = 0.6; b.inputs['Distance'].default_value = 0.03
     L(n.outputs[0], b.inputs['Height']); L(b.outputs[0], p.inputs['Normal'])
     col = c.outputs[0]
+    pos = N('ShaderNodeNewGeometry')
+    if birch:  # chalky bark with dark bands across it
+        mp = N('ShaderNodeMapping'); mp.inputs['Scale'].default_value = (1.2, 9, 1); L(tc.outputs['UV'], mp.inputs[0])
+        bn = N('ShaderNodeTexNoise'); bn.inputs['Scale'].default_value = 1.6; bn.inputs['Detail'].default_value = 5; L(mp.outputs[0], bn.inputs['Vector'])
+        bc = ramp(N, [(0.05, 0.04, 0.035), (0.42, 0.39, 0.34), (0.62, 0.59, 0.53)], [0.36, 0.46, 0.7]); L(bn.outputs[0], bc.inputs[0])
+        hz = N('ShaderNodeSeparateXYZ'); L(pos.outputs['Position'], hz.inputs[0])  # only the trunk is white, the twigs are dark
+        tw = N('ShaderNodeMapRange'); tw.inputs[1].default_value = 3.2; tw.inputs[2].default_value = 7.0; L(hz.outputs[2], tw.inputs[0])
+        tm = N('ShaderNodeMix', data_type='RGBA'); L(tw.outputs[0], tm.inputs['Factor']); L(bc.outputs[0], tm.inputs[6]); tm.inputs[7].default_value = (0.07, 0.045, 0.035, 1); col = tm.outputs[2]
+    else:  # lichen in patches, moss near the foot
+        ln = N('ShaderNodeTexNoise'); ln.inputs['Scale'].default_value = 3.2; ln.inputs['Detail'].default_value = 7; L(pos.outputs['Position'], ln.inputs['Vector'])
+        lk = ramp(N, [(0, 0, 0), (0.6, 0.6, 0.6)], [0.55, 0.68]); L(ln.outputs[0], lk.inputs[0])
+        lm = N('ShaderNodeMix', data_type='RGBA'); L(lk.outputs[0], lm.inputs['Factor']); L(col, lm.inputs[6]); lm.inputs[7].default_value = (0.13, 0.15, 0.09, 1); col = lm.outputs[2]
     if S == 'winter':
         g = N('ShaderNodeNewGeometry'); sx = N('ShaderNodeSeparateXYZ')
         L(g.outputs['Normal'], sx.inputs[0])
@@ -242,6 +264,7 @@ def scatter(name, objs, x, y, scale, tilt=0.0, sink=0.0, rz=None, seed=1):
 
 # ---------- scene ----------
 bark, leaf, leaf_dark, grass, ground = mat_bark(), mat_leaf('leaf'), mat_leaf('leafd', 0.62), mat_grass(), mat_ground()
+birch, birch_leaf = mat_bark(True), mat_leaf('birchleaf', 1.0, BIRCH)
 
 gx, gy = np.meshgrid(np.linspace(-90, 90, 220), np.linspace(-6, 120, 180))
 v = np.stack([gx.ravel(), gy.ravel(), ground_z(gx, gy).ravel()], 1)
@@ -256,6 +279,10 @@ trees = [plant(f'tree{k}', T(20 + k, levels=5, length=ln, radius=0.24, kids=(8, 
                                                    (8.2, 0.85, 0.1, 0.22, leaf), (10.5, 0.55, 0.18, 0.28, leaf_dark)])]
 young = plant('young', T(41, levels=5, length=3.4, radius=0.07, kids=(9, 5, 4, 3), leaf_level=3, leaves=9, spread=0.75,
                          gnarl=0.14, up=0.14, ratio=0.5, trunk_clear=0.3).grow(), 0.17, flora.OAK_LOW, bark, leaf)
+
+
+birches = [plant(f'birch{k}', T(120 + k, levels=5, length=ln, radius=0.13, kids=(10, 6, 5, 3), leaf_level=3, leaves=11, spread=0.62,
+                                gnarl=0.1, up=0.1, ratio=0.44, trunk_clear=0.26).grow(), 0.17, flora.OAK_LOW, birch, birch_leaf) for k, ln in enumerate((9.5, 8.2))]
 
 
 def bush(seed, h):
@@ -282,6 +309,8 @@ for row, (y0, step) in enumerate([(46, 5.2), (54, 4.6), (64, 4.4)]):
         tx.append(xx); ty.append(yy); ts.append(R.uniform(0.8, 1.15) * dip * (0.92 + row * 0.1))
 scatter('trees', trees, np.array(tx), np.array(ty), np.array(ts), 0.04, 0.1, seed=5)
 scatter('young', [young], np.array([-9.5, 6.5, -17.0]), np.array([27.0, 38.0, 34.0]), np.array([1.15, 0.9, 1.0]), 0.03, 0.05, seed=8)
+# small stands of birch just in front of the oaks
+scatter('birches', birches, np.array([-18.5, -16.2, -13.6, 15.5, 18.2, 20.4, 36.0]), np.array([33.0, 36.0, 34.0, 41.0, 39.0, 42.0, 31.0]), np.array([1.0, 0.86, 1.1, 0.95, 1.08, 0.84, 1.0]), 0.05, 0.1, seed=21)
 bx = R.uniform(-55, 55, 150)
 by = 43 - (np.abs(bx) / 55) ** 2 * 18 + R.uniform(-3, 6, 150)
 scatter('bushes', bushes, bx, by, R.uniform(0.7, 1.5, 150), 0.08, 0.1, seed=9)

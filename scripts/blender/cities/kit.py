@@ -46,13 +46,18 @@ class Nodes:
     def step(s, x, a, b): return s.N('ShaderNodeMapRange', {0: x, 1: a, 2: b}).outputs[0]
     def finish(s, shader):
         cd = s.N('ShaderNodeCameraData'); lp = s.N('ShaderNodeLightPath')
-        f = s.M('SUBTRACT', 1, s.M('EXPONENT', s.M('MULTIPLY', cd.outputs['View Distance'], s.M('MULTIPLY', -1, s.level('haze')))))
-        c = s.N('ShaderNodeRGB'); RGB.append((c, 'haze_col')); e = s.N('ShaderNodeEmission', {0: c.outputs[0]})
+        g = s.N('ShaderNodeNewGeometry'); z = s.N('ShaderNodeSeparateXYZ', {0: g.outputs['Position']}).outputs[2]
+        low = s.N('ShaderNodeMapRange', {0: z, 1: 0, 2: 34, 3: 1.1, 4: .75}).outputs[0]; low = s.M('MULTIPLY', low, s.N('ShaderNodeMapRange', {0: s.noise(.045, 2), 1: .3, 2: .7, 3: .75, 4: 1.25}).outputs[0])
+        f = s.M('SUBTRACT', 1, s.M('EXPONENT', s.M('MULTIPLY', s.M('MULTIPLY', cd.outputs['View Distance'], low), s.M('MULTIPLY', -1, s.level('haze')))))
+        c = s.N('ShaderNodeRGB'); RGB.append((c, 'haze_col')); d = s.N('ShaderNodeRGB'); RGB.append((d, 'sun_dir')); w = s.N('ShaderNodeRGB'); RGB.append((w, 'sun_glow'))
+        un = s.N('ShaderNodeVectorMath', {0: d.outputs[0], 1: (2, 2, 2), 2: (-1, -1, -1)}, operation='MULTIPLY_ADD').outputs[0]
+        k = s.M('POWER', s.M('MAXIMUM', s.M('MULTIPLY', s.N('ShaderNodeVectorMath', {0: g.outputs['Incoming'], 1: un}, operation='DOT_PRODUCT').outputs['Value'], -1), 0), 5)
+        e = s.N('ShaderNodeEmission', {0: s.mix(k, c.outputs[0], s.mix(1.0, c.outputs[0], w.outputs[0], 'ADD'))})
         o = s.N('ShaderNodeOutputMaterial')
         s.L(s.N('ShaderNodeMixShader', {0: s.M('MULTIPLY', f, lp.outputs['Is Camera Ray']), 1: shader, 2: e.outputs[0]}).outputs[0], o.inputs[0]); return s.m
 
 
-def scan(name, tex, size=2.0, tint=.0, grime=.6, moss=0, wet=0, bevel=.012, rough=1.0, bump=1.0, gain=1.0, glow=None, sat=1.0):
+def scan(name, tex, size=2.0, tint=.0, grime=.6, moss=0, wet=0, bevel=.012, rough=1.0, bump=1.0, gain=1.0, glow=None, sat=1.0, tiles=None):
     """Scanned material in metres. `tint` pulls towards the vertex colour, grime gathers in corners and streaks down walls."""
     s = Nodes(name); uv = s.N('ShaderNodeUVMap', uv_map='m').outputs[0]
     uv = s.N('ShaderNodeMapping', {0: uv, 3: (1 / size,) * 3}).outputs[0]
@@ -73,22 +78,40 @@ def scan(name, tex, size=2.0, tint=.0, grime=.6, moss=0, wet=0, bevel=.012, roug
             up = s.N('ShaderNodeSeparateXYZ', {0: s.N('ShaderNodeNewGeometry').outputs['Normal']}).outputs[2]
             g = s.M('MULTIPLY', s.step(s.noise(2.4, 8), .46, .66), s.M('SUBTRACT', 1, s.step(ao, .3, 1.0))); col = s.mix(s.M('MINIMUM', s.M('MULTIPLY', g, moss * 2.5), .9), col, (.035, .06, .016))
     if wet:                                   # damp patches: darker and glossy
-        w = s.M('MULTIPLY', s.step(s.noise(.55, 4), .42, .6), wet); col = s.mix(s.M('MULTIPLY', w, .45), col, (.012, .012, .014)); ro = s.M('ADD', s.M('MULTIPLY', ro, s.M('SUBTRACT', 1, w)), s.M('MULTIPLY', w, .06))
-    nm = s.N('ShaderNodeNormalMap', {'Strength': bump, 'Color': T('n', True)}, uv_map='m').outputs[0]
+        w = s.M('MULTIPLY', s.step(s.noise(.55, 4), .40, .54), s.level(wet) if isinstance(wet, dict) else wet); col = s.mix(s.M('MULTIPLY', w, .45), col, (.012, .012, .014)); ro = s.M('ADD', s.M('MULTIPLY', ro, s.M('SUBTRACT', 1, w)), s.M('MULTIPLY', w, .06))
+    nm = s.N('ShaderNodeNormalMap', {'Strength': s.M('MULTIPLY', bump, s.M('SUBTRACT', 1, s.M('MULTIPLY', w, .8))) if wet else bump, 'Color': T('n', True)}, uv_map='m').outputs[0]   # water fills the grain
     if bevel: nm = s.N('ShaderNodeBevel', {'Radius': bevel, 'Normal': nm}, samples=4).outputs[0]
+    if tiles:                                  # laid tiles: (length, row height, wave height, wave frequency), each with its own shade and a sunken joint
+        ln, rh, amp, fr = tiles; q = s.N('ShaderNodeSeparateXYZ', {0: s.N('ShaderNodeNewGeometry').outputs['Position']}); y = s.M('SUBTRACT', q.outputs[1], s.M('MULTIPLY', amp, s.M('SINE', s.M('MULTIPLY', q.outputs[0], fr))))
+        b = s.N('ShaderNodeTexBrick', {'Vector': s.N('ShaderNodeCombineXYZ', {0: q.outputs[0], 1: s.M('ADD', y, 1)}).outputs[0], 'Color1': (.86, .86, .86, 1), 'Color2': (1.1, 1.1, 1.1, 1), 'Mortar': (.42, .38, .34, 1), 'Scale': 1, 'Mortar Size': .006, 'Mortar Smooth': .4, 'Bias': 0, 'Brick Width': ln, 'Row Height': rh})
+        col = s.mix(.9, col, s.mix(1.0, col, b.outputs[0], 'MULTIPLY')); ro = s.M('MINIMUM', s.M('ADD', ro, s.M('MULTIPLY', b.outputs[1], .4)), 1)
+        nm = s.N('ShaderNodeBump', {'Strength': .8, 'Distance': .006, 'Height': s.M('SUBTRACT', 1, b.outputs[1]), 'Normal': nm}).outputs[0]
     p = s.N('ShaderNodeBsdfPrincipled', {'Base Color': col, 'Roughness': ro, 'Normal': nm})
     if glow: s.L(col, p.inputs['Emission Color']); s.L(s.level(glow), p.inputs['Emission Strength'])
     return s.finish(p.outputs[0])
 
 
-def plain(name, rough=.6, metal=0, glow=None, bevel=.008, tex=None, dirt=.35, trans=0, coat=0):
+def plain(name, rough=.6, metal=0, glow=None, bevel=.008, tex=None, dirt=.35, trans=0, coat=0, wear=None):
     """Vertex-coloured paint, metal, cloth or a lit picture."""
     s = Nodes(name)
     col = s.N('ShaderNodeTexImage', {0: s.N('ShaderNodeUVMap', uv_map='uv').outputs[0]}, image=image(tex)).outputs[0] if tex else s.N('ShaderNodeAttribute', attribute_name='col').outputs[0]
     base = col
     if dirt: n = s.noise(6, 6); base = s.mix(dirt, col, s.mix(1.0, col, s.N('ShaderNodeCombineColor', {i: s.step(n, .25, .7) for i in range(3)}).outputs[0], 'MULTIPLY'))
-    p = s.N('ShaderNodeBsdfPrincipled', {'Base Color': base, 'Roughness': rough, 'Metallic': metal, 'Transmission Weight': 0, 'Coat Weight': coat})
-    if bevel: s.L(s.N('ShaderNodeBevel', {'Radius': bevel}, samples=3).outputs[0], p.inputs['Normal'])
+    ge = s.N('ShaderNodeNewGeometry'); leafy_ = name in ('leaf', 'petal')
+    if leafy_:
+        i = ge.outputs['Random Per Island']; j = s.M('FRACT', s.M('MULTIPLY', i, 13.7))
+        base = s.N('ShaderNodeHueSaturation', {'Hue': s.N('ShaderNodeMapRange', {0: i, 3: .475, 4: .515}).outputs[0], 'Saturation': s.N('ShaderNodeMapRange', {0: j, 3: .8, 4: 1.12}).outputs[0], 'Value': s.N('ShaderNodeMapRange', {0: s.M('FRACT', s.M('MULTIPLY', i, 5.3)), 3: .72, 4: 1.3}).outputs[0], 'Color': base}).outputs[0]
+        ro = s.N('ShaderNodeMapRange', {0: j, 3: rough * .7, 4: min(1, rough * 1.4)}).outputs[0]
+    else:
+        ro = s.M('MINIMUM', s.M('MULTIPLY', rough, s.M('ADD', s.N('ShaderNodeMapRange', {0: s.noise(2.3, 6), 1: .3, 2: .7, 3: .7, 4: 1.35}).outputs[0], s.N('ShaderNodeMapRange', {0: s.noise(38, 3), 1: .35, 2: .7, 3: -.08, 4: .22}).outputs[0])), 1)
+    nm = s.N('ShaderNodeBevel', {'Radius': bevel}, samples=3).outputs[0] if bevel else None
+    wear = (.55 if name in ('paint', 'redm', 'iron', 'gloss', 'dark', 'steel', 'alu') else 0) if wear is None else wear
+    if wear and nm:
+        edge = s.N('ShaderNodeMapRange', {0: s.N('ShaderNodeVectorMath', {0: nm, 1: ge.outputs['Normal']}, operation='DOT_PRODUCT').outputs['Value'], 1: .995, 2: .86, 3: 0, 4: 1}).outputs[0]
+        k = s.M('MULTIPLY', s.M('MULTIPLY', edge, s.step(s.noise(14, 5), .42, .6)), wear); base = s.mix(k, base, (.34, .32, .29) if metal > .2 else (.17, .13, .10)); ro = s.M('ADD', ro, s.M('MULTIPLY', k, .2))
+        run = s.M('MULTIPLY', s.step(s.noise(2.2, 5, squash=(3, 3, .2)), .56, .76), .38 * wear); base = s.mix(run, base, s.mix(1.0, base, (.34, .23, .15), 'MULTIPLY'))
+    p = s.N('ShaderNodeBsdfPrincipled', {'Base Color': base, 'Roughness': ro, 'Metallic': metal, 'Transmission Weight': 0, 'Coat Weight': coat})
+    if nm: s.L(s.N('ShaderNodeBump', {'Strength': .12, 'Distance': .004, 'Height': s.noise(55, 3), 'Normal': nm}).outputs[0] if not tex and not glow else nm, p.inputs['Normal'])
     if glow: s.L(col, p.inputs['Emission Color']); s.L(s.level(glow), p.inputs['Emission Strength'])
     out = p.outputs[0]
     if trans: out = s.N('ShaderNodeMixShader', {0: trans, 1: out, 2: s.N('ShaderNodeBsdfTranslucent', {0: base}).outputs[0]}).outputs[0]
@@ -203,7 +226,7 @@ def bodies(n=10):
         for i, c in enumerate(CLOTH): e.elements[i].position = i / len(CLOTH); e.elements[i].color = (*c, 1)
         return r.outputs[0]
     sp = s.N('ShaderNodeSeparateColor', {0: at}); skin = s.mix(pick(17.3), (.42, .25, .17), (.13, .07, .045)); c = s.mix(sp.outputs[0], ramp(5.1), ramp(9.7)); c = s.mix(sp.outputs[1], c, skin); c = s.mix(sp.outputs[2], c, (.02, .014, .01))
-    b = s.N('ShaderNodeBump', {'Strength': .5, 'Distance': .03, 'Height': s.noise(9, 3, squash=(1, 1, .5))}); s.finish(s.N('ShaderNodeBsdfPrincipled', {'Base Color': c, 'Roughness': .85, 'Normal': b.outputs[0]}).outputs[0])
+    b = s.N('ShaderNodeBump', {'Strength': .5, 'Distance': .03, 'Height': s.noise(9, 3, squash=(1, 1, .5))}); s.finish(s.N('ShaderNodeBsdfPrincipled', {'Base Color': c, 'Roughness': s.mix(sp.outputs[1], s.N('ShaderNodeMapRange', {0: pick(23.1), 3: .55, 4: .95}).outputs[0], (.48, .48, .48)), 'Sheen Weight': .15, 'Normal': b.outputs[0]}).outputs[0])
     for i in range(n):
         r = np.random.default_rng(i); st = r.uniform(.1, .32) * (1 if i % 5 else .25); sw = st * .9; w = r.uniform(.92, 1.08); f = i % 2
         P = [(0, 0, .95), (0, 0, 1.18), (0, -.01, 1.40), (0, -.02, 1.52), (0, -.03, 1.62), (0, -.03, 1.74)]; S = [(.165 * w, .125), (.145 * w, .11), (.17 * w, .115), (.06, .06), (.082, .1), (.075, .09)]; E = [(0, 1), (1, 2), (2, 3), (3, 4), (4, 5)]
@@ -276,10 +299,24 @@ def sky(h):
     L(sh, N('ShaderNodeOutputWorld').inputs[0])
 
 
-def lens_glow(amount):
+UNSEEN = []                                    # things without a surface, left out of the depth picture
+def steam(x, y, z, h, w):
+    """A soft plume on a few crossed sheets."""
+    begin()
+    if 'plume' not in MATS:
+        s = Nodes('plume'); uv = s.N('ShaderNodeSeparateXYZ', {0: s.N('ShaderNodeUVMap', uv_map='uv').outputs[0]}); u, v = uv.outputs[0], uv.outputs[1]
+        side = s.M('SUBTRACT', 1, s.M('MULTIPLY', s.M('ABSOLUTE', s.M('SUBTRACT', u, .5)), 2)); fall = s.M('MULTIPLY', s.M('POWER', s.step(side, 0, 1), 1.7), s.M('MULTIPLY', s.step(v, 0, .06), s.M('POWER', s.M('SUBTRACT', 1, v), 1.3)))
+        a = s.M('MULTIPLY', s.M('MULTIPLY', fall, s.step(s.noise(.95, 7, squash=(1, 1, .7)), .38, .74)), .34)
+        d = s.N('ShaderNodeAddShader', {0: s.N('ShaderNodeBsdfDiffuse', {0: (.8, .8, .8, 1)}).outputs[0], 1: s.N('ShaderNodeBsdfTranslucent', {0: (.8, .8, .8, 1)}).outputs[0]}).outputs[0]
+        s.L(s.N('ShaderNodeMixShader', {0: a, 1: s.N('ShaderNodeBsdfTransparent').outputs[0], 2: d}).outputs[0], s.N('ShaderNodeOutputMaterial').inputs[0])
+    for k in range(4): r = w * (.7 + .2 * k); dx = .25 * k * w; quad('plume', (x - r + dx, y + k * .3, z), (x + r + dx, y + k * .3, z), (x + r * 2.4 + dx * 5, y + k * .3, z + h), (x - r * 1.4 + dx * 5, y + k * .3, z + h))
+    for o in place(flush('plume'), (0, 0, 0)): o.visible_shadow = False; UNSEEN.append(o)
+
+
+def lens_glow(amount, size=.55):
     t = bpy.data.node_groups.new('post', 'CompositorNodeTree'); t.interface.new_socket('Image', in_out='OUTPUT', socket_type='NodeSocketColor')
     r = t.nodes.new('CompositorNodeRLayers'); g = t.nodes.new('CompositorNodeGlare'); o = t.nodes.new('NodeGroupOutput')
-    for k, v in (('Type', 'Bloom'), ('Quality', 'High'), ('Threshold', 1.0), ('Strength', amount), ('Size', .55)):
+    for k, v in (('Type', 'Bloom'), ('Quality', 'High'), ('Threshold', 1.0), ('Strength', amount), ('Size', size)):
         try: g.inputs[k].default_value = v
         except Exception as e: print('glare', k, e)
     t.links.new(r.outputs[0], g.inputs[0]); t.links.new(g.outputs[0], o.inputs[0]); scene.compositing_node_group = t
@@ -299,13 +336,15 @@ def shoot(city, cam_loc, pitch, hours):
         if ONLY and name not in ONLY: continue
         base = name.replace('alt', '')
         if h.get('swap'): h['swap']()
+        for o in UNSEEN: o.hide_render = name == 'depth'
         if name == 'depth':                     # brightness = sqrt(2 m / distance)
             s = Nodes('depth'); e = s.N('ShaderNodeEmission', {0: s.M('SQRT', s.M('DIVIDE', 2.0, s.N('ShaderNodeCameraData').outputs['View Z Depth']))}); s.L(e.outputs[0], s.N('ShaderNodeOutputMaterial').inputs[0]); bpy.context.view_layer.material_override = s.m
             vs.view_transform, vs.look, vs.exposure = 'Raw', 'None', 0; scene.compositing_node_group = None; rd.use_motion_blur = False; c.use_denoising = False; c.samples = 16; [w.node_tree.nodes.clear() for w in bpy.data.worlds if w.node_tree]
         else:
             for v, d in VAL: v.outputs[0].default_value = h['haze'] if d == 'haze' else d[base]
-            for n, k in RGB: n.outputs[0].default_value = (*h[k], 1)
             for l, w, dy in LAMPS: l.energy = w * {'day': dy, 'dusk': .5, 'night': 1}[base]
-            az, el = map(math.radians, h['sun_at']); sl.color, sl.energy, sl.angle = h['sun'], h['sun_power'], .012
-            so.rotation_euler = Vector((math.sin(az) * math.cos(el), math.cos(az) * math.cos(el), math.sin(el))).to_track_quat('Z', 'Y').to_euler(); vs.exposure = h['exp']; sky(h)
+            az, el = map(math.radians, h['sun_at']); sd = (math.sin(az) * math.cos(el), math.cos(az) * math.cos(el), math.sin(el)); h['sun_dir'] = tuple(q * .5 + .5 for q in sd); h['sun_glow'] = tuple(q * min(h['sun_power'], 3) * .10 for q in h['sun'])
+            for n, k in RGB: n.outputs[0].default_value = (*h[k], 1)
+            sl.color, sl.energy, sl.angle = h['sun'], h['sun_power'], .012
+            lens_glow(*h.get('bloom', (.35, .55))); so.rotation_euler = Vector((math.sin(az) * math.cos(el), math.cos(az) * math.cos(el), math.sin(el))).to_track_quat('Z', 'Y').to_euler(); vs.exposure = h['exp']; sky(h)
         rd.filepath = os.path.join(OUT, f'{city}_{name}.png'); bpy.ops.render.render(write_still=True)

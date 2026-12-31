@@ -9,7 +9,7 @@ import type { Air } from './look'
 /** Centre of the finder glass in model space (glTF Y-up; the rear faces -Z). */
 const FINDER = new Vector3(0.04, 0.385, -0.33)
 /** exposure shown on the rear screen */
-const OSD: Record<string, string> = { Summer: '1/250   f/4', Fall: '1/125   f/4', Winter: '1/200   f/8', Spring: '1/60   f/4', day: '1/2   f/22', sunset: '1 s   f/16', night: '4 s   f/11' }
+const OSD: Record<string, string> = { Summer: '1/250   f/4', Fall: '1/125   f/4', Winter: '1/200   f/8', Spring: '1/60   f/4', day: '1/2   f/22', sunset: '1 s   f/16', night: '4 s   f/11', Dunk: '1/1000   f/2.8', Wedding: '1/500   f/2', Race: '1/60   f/11' }
 const damp = (a: number, b: number, k: number) => a + (b - a) * k
 
 /** The camera: PBR body with live weathering, and two working screens. */
@@ -30,6 +30,7 @@ export class Dslr extends Group {
     super()
     leather.wrapS = leather.wrapT = RepeatWrapping
     leather.colorSpace = LinearSRGBColorSpace
+    leather.anisotropy = 8 // the grip is seen at a steep angle
 
     const cv = document.createElement('canvas')
     cv.width = 768; cv.height = 512
@@ -68,7 +69,7 @@ export class Dslr extends Group {
       const m = o as Mesh
       if (!m.isMesh) return
       const src = m.material as MeshStandardMaterial
-      const ring = /ring_(seasons|cities)/.exec(m.name)
+      const ring = /ring_(seasons|cities|action)/.exec(m.name)
       if (ring) this.rings[ring[1] as Theme] = m
       if (src.name === 'finder') { m.material = this.finder; return }
       if (src.name === 'screen') { m.material = this.screen; return }
@@ -83,7 +84,7 @@ export class Dslr extends Group {
       const mat = new MeshPhysicalMaterial({ color: src.color, roughness: src.roughness, metalness: src.metalness, side: src.name === 'body' || src.name === 'leather' ? FrontSide : DoubleSide })
       if (src.name === 'leather') { mat.normalMap = leather; mat.normalScale = new Vector2(1.5, 1.5) }
       if (src.name === 'lcd') { mat.clearcoat = 1; mat.clearcoatRoughness = 0.03 }
-      if (src.name !== 'dark') this.weather(mat, src.name === 'body')
+      if (src.name !== 'dark') this.weather(mat, src.name === 'body', /^(body|metal|button|ring_)/.test(src.name))
       m.material = mat
     })
     this.body.add(model)
@@ -92,32 +93,39 @@ export class Dslr extends Group {
     this.add(this.body, this.key, this.fill)
   }
 
-  /** Snow that settles on upward faces, rain that beads, and a fine moulded grain. */
-  private weather(mat: MeshPhysicalMaterial, grain: boolean) {
+  /** Snow that settles on upward faces, rain that beads, a fine moulded grain, and corners polished by use. */
+  private weather(mat: MeshPhysicalMaterial, grain: boolean, worn: boolean) {
     mat.onBeforeCompile = (s) => {
       Object.assign(s.uniforms, this.frost)
-      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vUp, vObj;')
-        .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nvUp = normalize(mat3(modelMatrix) * normal); vObj = position;')
+      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vUp, vObj, vFace;')
+        .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nvUp = normalize(mat3(modelMatrix) * normal); vObj = position; vFace = normal;')
       s.fragmentShader = s.fragmentShader
-        .replace('#include <common>', `#include <common>\nvarying vec3 vUp, vObj; uniform float uSettled, uDamp;\n${NOISE}`)
+        .replace('#include <common>', `#include <common>\nvarying vec3 vUp, vObj, vFace; uniform float uSettled, uDamp;\n${NOISE}`)
         .replace('#include <roughnessmap_fragment>', /* glsl */ `#include <roughnessmap_fragment>
-          vec2 skin = vec2(vObj.x + vObj.z * 1.7, vObj.y + vObj.z * .9);
+          vec3 face = abs(vFace); // project along the facing axis, so the grain never stretches
+          vec2 skin = face.x > max(face.y, face.z) ? vObj.yz : face.y > face.z ? vObj.zx + 7. : vObj.xy + 3.;
           float lump = vnoise(vObj.xz * 26.) * .5 + vnoise(vObj.xz * 70. + vObj.y * 30.) * .3;
           float flake = vnoise(skin * 170.);
           float snow = smoothstep(.62 - uSettled * .25, .86 - uSettled * .25, vUp.y + lump * .5 - .22) * step(.02, uSettled) * uSettled;
           snow = max(snow, step(.93, flake) * uSettled * .5);
+          float handled = vnoise(skin * 9.) * .6 + vnoise(skin * 31.) * .4;
+          roughnessFactor *= mix(.9, 1.1, handled);
+          ${worn ? `float bend = length(fwidth(normalize(vNormal))) / max(length(fwidth(vObj)), 1e-5);
+          float wear = smoothstep(9., 40., bend) * smoothstep(.36, .62, vnoise(skin * 24.) * .65 + vnoise(skin * 90.) * .35);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.20, .19, .175), wear * .4);
+          roughnessFactor = mix(roughnessFactor, .3, wear * .7);` : ''}
           float bead = smoothstep(.74, .82, vnoise(skin * 92.)) * uDamp * .6;
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.86, .90, .95), clamp(snow, 0., 1.));
           roughnessFactor = mix(mix(roughnessFactor, roughnessFactor * .55, uDamp), .06, bead);
           roughnessFactor = mix(roughnessFactor, .92, clamp(snow, 0., 1.));`)
         .replace('#include <normal_fragment_maps>', /* glsl */ `#include <normal_fragment_maps>
           vec2 gp = skin * ${grain ? '150.' : '60.'};
-          float g0 = vnoise(gp), g1 = vnoise(gp + vec2(.6, 0.)), g2 = vnoise(gp + vec2(0., .6));
+          float g0 = vnoise(gp) + vnoise(gp * 2.3) * .5, g1 = vnoise(gp + vec2(.6, 0.)) + vnoise(gp * 2.3 + vec2(.6, 0.)) * .5, g2 = vnoise(gp + vec2(0., .6)) + vnoise(gp * 2.3 + vec2(0., .6)) * .5;
           normal = normalize(normal + vec3(g1 - g0, g2 - g0, 0.) * (${grain ? '.10' : '.0'} + bead * .9 + snow * .5));`)
     }
   }
 
-  /** The front ring is engraved with the four seasons or the three cities. */
+  /** The front ring is engraved with the four seasons, the three cities or the three moments. */
   engrave(theme: Theme) {
     for (const [t, ring] of Object.entries(this.rings)) ring.visible = t === theme
   }
@@ -166,10 +174,9 @@ export class Dslr extends Group {
     this.body.rotation.set(0.10 * Math.cos(turn) * hold + look.y * 0.07 * hold, turn + look.x * 0.16 * hold, side * 0.05 * hold)
     this.body.updateMatrix()
 
-    // resting place in the clearing, easing to dead centre as the back comes round
-    const back = Math.max(0, -Math.cos(turn)) ** 2
+    // resting place on the right, so the scene has the rest of the frame; the zoom brings it to the centre
     const size = narrow ? 0.56 : 1
-    this.from.set(narrow ? 0 : damp(0.52, 0.0, back), (narrow ? 0.3 : 0.12) + bob, 0)
+    this.from.set(narrow ? 0.22 : Math.min(1.3, 0.73 * aspect), (narrow ? 0.3 : 0.12) + bob, 0)
     this.eye.copy(FINDER).applyEuler(this.body.rotation)
     // where the body must sit for the finder to fill the view
     const stop = aspect > 1.42 ? 0.24 / aspect * 1.42 : 0.24

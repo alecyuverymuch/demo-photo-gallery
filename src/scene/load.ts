@@ -2,15 +2,18 @@ import { type DataTexture, LinearSRGBColorSpace, NoColorSpace, type Texture, Tex
 import { type GLTF, GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { HDRLoader } from 'three/examples/jsm/loaders/HDRLoader.js'
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js'
+import { ACTS } from '../action'
 import { PLANS, type Theme } from '../timeline'
 import type { BoughMeta } from './Boughs'
 import { CITY_KEYS, HOURS } from './City'
 import { PLATES } from './look'
+import { bitmapTexture, type Reel } from './Reel'
 
 export interface Shared { leather: Texture; env: DataTexture; dslr: GLTF; meta: BoughMeta }
 export interface SeasonAssets { theme: 'seasons'; photos: Texture[]; plates: Texture[]; depth: Texture; bark: Texture; boughs: ArrayBuffer }
 export interface CityAssets { theme: 'cities'; photos: Texture[]; plates: Texture[]; depths: Texture[]; alt: Texture[] }
-export type WorldAssets = SeasonAssets | CityAssets
+export interface ActionAssets { theme: 'action'; photos: Texture[]; reels: Reel[]; stills: Texture[]; depths: Texture[]; tall: boolean }
+export type WorldAssets = SeasonAssets | CityAssets | ActionAssets
 
 const loader = new TextureLoader()
 const tex = async (url: string, space: string = NoColorSpace, premultiply = false): Promise<Texture> => {
@@ -51,6 +54,23 @@ export async function loadWorld(theme: Theme, { step }: Progress): Promise<World
       Promise.all(['times_altday', 'times_altnight'].map(plate)),
     ])
     return { theme, photos, plates, depths, alt }
+  }
+  if (theme === 'action') {
+    // upright screens get their own crop around the subject, which is also a third of the download
+    const tall = innerHeight > innerWidth, dir = `/action/${tall ? 'tall' : 'wide'}`
+    const calm = matchMedia('(prefers-reduced-motion: reduce)').matches
+    const file = (key: string, n: string | number) => get(`${dir}/${key}_${n}.webp`).then((r) => r.blob())
+    const reels = ACTS.map((a): Reel => ({ frames: Array(a.frames).fill(null), peak: a.peak }))
+    const fill = (i: number, wrap: <T>(p: Promise<T>) => Promise<T>) => Promise.all(reels[i].frames.map((_, f) => (f === ACTS[i].peak ? null : wrap(file(ACTS[i].key, f)).then((b) => { reels[i].frames[f] = b }))))
+    const [photos, stills, depths] = await Promise.all([
+      prints,
+      Promise.all(ACTS.map((a) => step(file(a.key, 'peak').then((b) => createImageBitmap(b, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' })).then(bitmapTexture)))),
+      Promise.all(ACTS.map((a) => step(tex(`${dir}/${a.key}_depth.webp`)))),
+      calm ? null : fill(0, step),
+    ])
+    // the other two arrive while the first one plays; a frame that never comes is covered by its neighbour
+    if (!calm) void fill(1, (p) => p).then(() => fill(2, (p) => p)).catch((e) => console.warn('Some frames did not load.', e))
+    return { theme, photos, reels, stills, depths, tall }
   }
   const [photos, plates, depth, bark, boughs] = await Promise.all([
     prints,

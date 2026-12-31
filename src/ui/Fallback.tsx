@@ -7,7 +7,7 @@ export function Fallback({ theme }: { theme: Theme }) {
   return (
     <main className="plain">
       <h1>Dorota Lis</h1>
-      <p>Photographs the same places until they change.</p>
+      <p>{theme === 'action' ? 'Photographs the moment everything stops.' : 'Photographs the same places until they change.'}</p>
       <p className="plain-note">The 3D scene could not start in this browser. Reload to try again, or browse the photographs here.</p>
       {[...new Set(photos.map((p) => p.set))].map((s) => (
         <section key={s}>

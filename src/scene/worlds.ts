@@ -1,9 +1,11 @@
 import { Scene, Vector2, Vector3 } from 'three'
-import { momentAt, seasonAt, type Shot } from '../timeline'
+import { ACTS } from '../action'
+import { momentAt, playhead, seasonAt, type Shot, stopped } from '../timeline'
+import { Action } from './Action'
 import { Backdrop } from './Backdrop'
 import { Boughs } from './Boughs'
 import { City, streetWeather } from './City'
-import type { CityAssets, SeasonAssets, Shared, WorldAssets } from './load'
+import type { ActionAssets, CityAssets, SeasonAssets, Shared, WorldAssets } from './load'
 import { type Air, weather } from './look'
 import { Meadow } from './Meadow'
 import { Weather } from './Weather'
@@ -97,6 +99,32 @@ class Streets implements World {
   }
 }
 
+class Moments implements World {
+  readonly scene = new Scene()
+  private action: Action
+  private far: Weather
+  private shift = new Vector2()
+
+  constructor(a: ActionAssets, shared: Shared, private air: Air) {
+    this.action = new Action(a.reels, a.stills, a.depths, a.tall ? 2 / 3 : 16 / 9, ACTS.map((s) => (a.tall ? 0.5 : s.centre)))
+    this.far = farWeather(air, shared)
+    this.scene.add(this.action, this.far)
+  }
+
+  resize(aspect: number) { this.action.resize(aspect); this.far.resize(aspect) }
+
+  update(beat: number, time: number, shot: Shot, look: Vector2, calm: boolean): Moment {
+    const at = playhead(beat, calm || stopped(shot))
+    const { name } = ACTS[at.scene]
+    // a slow drift around the frozen moment, on top of the pointer
+    this.shift.set(look.x * 0.016 + (calm ? 0 : Math.sin(time * 0.45) * 0.005), -look.y * 0.007 + (calm ? 0 : Math.cos(time * 0.37) * 0.002))
+    this.action.update(at, time, this.air, this.shift, shot.zoom, shot.outro, calm)
+    const w = { snow: 0, rain: 0, leaves: 0, motes: calm ? 0 : at.scene === 1 ? 0.6 * (1 - at.curtain) : 0 }
+    this.far.update(w, time, 0.4)
+    return { ...w, label: name, settled: 0, wind: 0.4, shade: 1.4, side: 1, soft: 0.25 }
+  }
+}
+
 export const buildWorld = (a: WorldAssets, shared: Shared, air: Air, sunAt: Vector2): World =>
-  a.theme === 'seasons' ? new Clearing(a, shared, air, sunAt) : new Streets(a, shared, air)
+  a.theme === 'seasons' ? new Clearing(a, shared, air, sunAt) : a.theme === 'cities' ? new Streets(a, shared, air) : new Moments(a, shared, air)
 

@@ -1,8 +1,8 @@
 """Las Ramblas from the middle of the walk, looking towards the Columbus column."""
 import os, sys; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); from kit import *
 IRON = (.013, .018, .016); H2 = math.pi / 2
-scan('plasterA', 'beige_wall_001', 3, tint=.85, grime=.4, gain=1.3); scan('plasterB', 'clay_plaster', 2.5, tint=.85, grime=.4, gain=1.4); scan('stone', 'large_sandstone_blocks_01', 3.2, grime=.45, tint=.35, gain=1.7)
-scan('trim', 'concrete_wall_006', 3, tint=.85, grime=.35, bevel=.02, gain=1.4); scan('walk', 'concrete_floor_worn_001', 1.6, tint=.8, grime=.2, wet=.3, bevel=.004, bump=.6, rough=.75, gain=1.5); scan('road', 'asphalt_02', 3, grime=.3, wet=.35, bevel=0); scan('kerb', 'concrete_pavement', 2.4, grime=.4, wet=.3)
+scan('plasterA', 'beige_wall_001', 3, tint=.85, grime=.4, gain=1.95); scan('plasterB', 'clay_plaster', 2.5, tint=.85, grime=.4, gain=2.0); scan('stone', 'large_sandstone_blocks_01', 3.2, grime=.45, tint=.35, gain=2.2)
+scan('trim', 'concrete_wall_006', 3, tint=.85, grime=.35, bevel=.02, gain=1.4); scan('walk', 'concrete_floor_worn_001', 1.6, tint=.8, grime=.2, wet=.3, bevel=.004, bump=.6, rough=.75, gain=1.5, tiles=(.31, .2067, .28, 1.35)); scan('road', 'asphalt_02', 3, grime=.3, wet=.35, bevel=0); scan('stall', 'green_rough_planks', 1.3, tint=.75, grime=.45, bevel=.006, gain=1.3); scan('kerb', 'concrete_pavement', 2.4, grime=.4, wet=.3)
 scan('shutter', 'wood_peeling_paint_weathered', 1.2, tint=.85, grime=.5, bevel=.004); scan('bark', 'bark_platanus', 1.4, grime=.2, bevel=0, bump=1.4, gain=2.0)
 plain('iron', .42, .5); plain('paint', .5); plain('cloth_', .9, trans=.35, dirt=.25); plain('leaf', .5, bevel=0, dirt=0, trans=.45); plain('petal', .6, bevel=0, dirt=0, trans=.3); plain('steel', .3, .9)
 plain('carpaint', .22, .2, coat=1); plain('carglass', .05); plain('rubber', .8); plain('chrome', .25, 1); plain('head', glow={'day': .4, 'dusk': 8, 'night': 16}); plain('tail', glow={'day': .2, 'dusk': 4, 'night': 9}); plain('taxi', glow={'day': .2, 'dusk': 1.5, 'night': 2.5}); plain('sign', .6); plain('bronze', .45, .7)
@@ -17,7 +17,7 @@ xs = np.linspace(-7, 7, 71); wv = .28 * np.sin(xs * 1.35)
 for k in range(150):                                                  # wave paving in rows of small tiles
     y0 = -1 + k * .62
     for q in range(3):
-        a, b = y0 + q * .207, y0 + (q + 1) * .207 - .006; c = np.array([(.52, .38, .27), (.25, .17, .12), (.68, .55, .42)][k % 3]) * R.uniform(.9, 1.08)
+        a, b = y0 + q * .207, y0 + (q + 1) * .207 - .006; c = np.array([(.50, .35, .24), (.15, .10, .075), (.80, .67, .52)][k % 3]) * R.uniform(.9, 1.08)
         add('walk', np.r_[np.c_[xs, a + wv, np.zeros(71)], np.c_[xs, b + wv, np.zeros(71)]], [(i, i + 1, 72 + i, 71 + i) for i in range(70)], c)
 bx('walk', (-7.3, -5, -.2), (7.3, 300, -.003), (.12, .1, .085)); bx('walk', (-7, 91, -.1), (7, 300, .001), (.55, .44, .34))
 bx('road', (-60, -5, -.5), (60, 300, -.14))
@@ -123,8 +123,8 @@ for c in FL:                                                          # one buck
     for _ in range(26): t, r = R.uniform(0, 6.28), .19 * R.random() ** .5; e = R.uniform(.8, 1.5); ti = r * 3; U = V * e; U = U @ np.array([[1, 0, 0], [0, math.cos(ti), math.sin(ti)], [0, -math.sin(ti), math.cos(ti)]]); a = t + H2; U[:, :2] = U[:, :2] @ np.array([[math.cos(a), math.sin(a)], [-math.sin(a), math.cos(a)]]); add('petal', U + [r * math.cos(t), r * math.sin(t), .53 - r * .35 + R.uniform(-.02, .03)], F, C)
     BLOOM.append(flush('bucket'))
 def stall(x, y, l, col):
-    for k in range(int(l / .18)): bx('shutter', (x + 1.6, y + k * .18, 0), (x + 1.66, y + k * .18 + .172, 2.7), col)
-    for a in (y, y + l): bx('shutter', (x - .1, a - .04, 0), (x + 1.66, a + .04, 1.0), col); [tube('iron', [(b, a, 0), (b, a, 2.65)], .035, 8, IRON) for b in (x - .75, x + 1.6)]
+    for k in range(int(l / .18)): bx('stall', (x + 1.6, y + k * .18, 0), (x + 1.66, y + k * .18 + .172, 2.7), col)
+    for a in (y, y + l): bx('stall', (x - .1, a - .04, 0), (x + 1.66, a + .04, 1.0), col); [tube('iron', [(b, a, 0), (b, a, 2.65)], .035, 8, IRON) for b in (x - .75, x + 1.6)]
     n = int(l / .22)
     for k in range(n): a, b = y - .3 + k * (l + .6) / n, y - .3 + (k + 1) * (l + .6) / n; c = col if k % 2 else (.6, .56, .47); add('cloth_', [(x + 1.7, a, 3.05), (x + 1.7, b, 3.05), (x - 1.15, b, 2.5), (x - 1.15, a, 2.5), (x - 1.17, b, 2.27), (x - 1.17, a, 2.27)], [(0, 1, 2, 3), (3, 2, 4, 5)], c)
     for r in range(4):
@@ -152,7 +152,7 @@ for k in range(9):
     for s in (-1, 1):
         if R.random() < .75: tx = R.random() < .45; car(s * R.choice([9, 11.4]), 15 + k * 13 + R.uniform(-2, 2), s, (.012, .012, .013) if tx else [(.35, .36, .37), (.05, .06, .08), (.5, .5, .5), (.25, .03, .03)][R.integers(4)], (.2, 1, .3) if tx else None, R.uniform(.3, 3.2))
 HOURS = {
- 'day': dict(hdri=('kloofendal_48d_partly_cloudy_puresky', 60, 1.0, (1, 1, 1)), sun=(1, .9, .74), sun_power=6, sun_at=(-128, 44), haze=.0011, haze_col=(.62, .72, .82), exp=.35),
- 'dusk': dict(hdri=('belfast_sunset_puresky', 0, .8, (1, .92, .95)), sun=(1, .5, .2), sun_power=2.0, sun_at=(10, 8), haze=.0022, haze_col=(.5, .32, .26), exp=.35),
+ 'day': dict(hdri=('kloofendal_48d_partly_cloudy_puresky', 60, 1.0, (1, 1, 1)), sun=(1, .9, .74), sun_power=7.5, sun_at=(-112, 52), haze=.0009, haze_col=(.62, .72, .82), exp=.55),
+ 'dusk': dict(hdri=('belfast_sunset_puresky', 0, .62, (.86, .84, 1.0)), glow=(1, .40, .13), sun=(1, .5, .2), sun_power=5.5, sun_at=(7, 7), bloom=(.45, .7), haze=.0014, haze_col=(.52, .30, .20), exp=.4),
  'night': dict(hdri=('qwantani_night_puresky', 0, .38, (.5, .7, 1.4)), glow=(.032, .022, .03), sun=(.4, .5, 1), sun_power=.015, sun_at=(-120, 50), haze=.0011, haze_col=(.05, .034, .036), exp=.55), 'depth': {}}
 shoot('ramblas', (0, 0, 1.65), 6, HOURS)

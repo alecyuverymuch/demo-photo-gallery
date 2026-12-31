@@ -2,10 +2,11 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import gsap from 'gsap'
 import { ScrollTrigger } from 'gsap/ScrollTrigger'
 import { flushSync } from 'react-dom'
+import { ACTS, CALLS } from './action'
 import { OPENINGS } from './cities'
 import { EMAIL, VISITS } from './data'
 import type { Engine, Frame } from './scene/Engine'
-import { momentAt, PLANS, sameMoment, seasonAt, type Theme, VH_PER_UNIT } from './timeline'
+import { momentAt, PLANS, playhead, sameMoment, seasonAt, stopped, type Theme, VH_PER_UNIT } from './timeline'
 import { Aperture, CLOSE } from './ui/Aperture'
 import { Enlarged } from './ui/Enlarged'
 import { Fallback } from './ui/Fallback'
@@ -16,8 +17,15 @@ gsap.registerPlugin(ScrollTrigger)
 type Phase = 'clearing' | 'approach' | 'finder' | 'contact'
 type Status = 'loading' | 'ready' | 'failed'
 
-const THEMES: { id: Theme; name: string }[] = [{ id: 'seasons', name: 'Seasons' }, { id: 'cities', name: 'Cities' }]
-const fromAddress = (): Theme => (new URLSearchParams(location.search).get('theme') === 'cities' ? 'cities' : 'seasons')
+interface Copy { id: Theme; name: string; loading: string; title: string; text: string; note: string; /** scenes in one round of the scroll */ round: number; /** seconds to watch the whole page, and the longest single trip */ pace: [number, number] }
+const BORROWED = 'Dorota Lis is a fictional photographer. Each photograph is by the person credited when you enlarge it, and is used under an open licence.'
+const THEMES: Copy[] = [
+  { id: 'seasons', name: 'Seasons', loading: 'Loading the clearing', title: 'Every commission runs a full year.', text: 'Four visits to one place, then a set of sixteen prints.', note: 'Dorota Lis is a fictional photographer. The photographs are cropped from Poly Haven panoramas, released under CC0.', round: 4, pace: [18, 8] },
+  { id: 'cities', name: 'Cities', loading: 'Loading Times Square', title: 'Every city gets a day and a night.', text: 'Three streets, from the first light to the last sign, then a set of eighteen prints.', note: BORROWED, round: 9, pace: [27, 13] },
+  { id: 'action', name: 'Action', loading: 'Loading the arena', title: 'One frame, at the right moment.', text: 'A dunk, a wedding and a race, each stopped at its peak, then a set of eighteen prints.', note: BORROWED, round: 3, pace: [30, 15] },
+]
+const copyOf = (t: Theme) => THEMES.find((c) => c.id === t)!
+const fromAddress = (): Theme => THEMES.find((t) => t.id === new URLSearchParams(location.search).get('theme'))?.id ?? 'seasons'
 const progress = () => scrollY / Math.max(1, document.documentElement.scrollHeight - innerHeight)
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
@@ -35,6 +43,7 @@ export function App() {
   const [next, setNext] = useState<Theme | null>(null)
   const [missed, setMissed] = useState<Theme | null>(null)
   const [hour, setHour] = useState(0)
+  const [held, setHeld] = useState(false)
   const [snowy, setSnowy] = useState(false)
   const [phase, setPhase] = useState<Phase>('clearing')
   const [focus, setFocus] = useState(0)
@@ -57,7 +66,8 @@ export function App() {
     trip.current?.kill()
     const max = document.documentElement.scrollHeight - innerHeight
     const at = { y: scrollY }
-    const seconds = gsap.utils.clamp(1.2, live.current === 'cities' ? 13 : 8, (Math.abs(p * max - scrollY) / max) * (live.current === 'cities' ? 27 : 18))
+    const [whole, longest] = copyOf(live.current).pace
+    const seconds = gsap.utils.clamp(1.2, longest, (Math.abs(p * max - scrollY) / max) * whole)
     trip.current = gsap.to(at, { y: p * max, duration: seconds, ease: 'sine.inOut', onUpdate: () => scrollTo({ top: at.y, behavior: 'instant' }) })
   }, [goTo])
 
@@ -78,7 +88,9 @@ export function App() {
     let gone = false
     const onFrame = (f: Frame) => {
       frame.current = f
-      setHour(Math.round(f.hour) % (f.theme === 'cities' ? 9 : 4))
+      const action = f.theme === 'action' ? playhead(f.hour, stopped(f.shot)) : null
+      setHour(action ? action.scene : Math.round(f.hour) % copyOf(f.theme).round)
+      setHeld(!!action && action.held > 0.5)
       setSnowy(f.snowy)
       setFocus(f.focus)
       setPhase(f.shot.outro > 0.35 ? 'contact' : f.shot.zoom > 0.995 ? 'finder' : f.shot.zoom > 0.04 ? 'approach' : 'clearing')
@@ -185,11 +197,12 @@ export function App() {
 
   if (status === 'failed') return <Fallback theme={theme} />
 
-  const cities = theme === 'cities'
-  const line = cities ? OPENINGS[hour] : VISITS[seasonAt(hour)]
+  const copy = copyOf(theme)
+  const line = theme === 'cities' ? OPENINGS[hour] : theme === 'action' ? CALLS[hour] : VISITS[seasonAt(hour)]
+  const scene = theme === 'cities' ? momentAt(hour).city : theme === 'action' ? ACTS[hour]?.name : seasonAt(hour)
 
   return (
-    <div className="page" data-phase={phase} data-theme={theme} data-scene={cities ? momentAt(hour).city : seasonAt(hour)} data-hour={cities ? momentAt(hour).time : undefined} data-snow={snowy} data-status={status}>
+    <div className="page" data-phase={phase} data-theme={theme} data-scene={scene} data-hour={theme === 'cities' ? momentAt(hour).time : undefined} data-frozen={theme === 'action' ? held : undefined} data-snow={snowy} data-status={status}>
       <canvas ref={canvas} className="stage" aria-hidden="true" />
 
       <header className="bar">
@@ -213,19 +226,19 @@ export function App() {
         <Finder ref={finder} photos={photos} active={phase === 'finder'} focus={focus} onOpen={() => enlarge(focus)} onFocusPhoto={(i) => goTo(photoAt(i))} />
 
         <section className="contact" inert={phase !== 'contact'}>
-          <h2>{cities ? 'Every city gets a day and a night.' : 'Every commission runs a full year.'}</h2>
-          <p>{cities ? 'Three streets, from the first light to the last sign, then a set of eighteen prints.' : 'Four visits to one place, then a set of sixteen prints.'}</p>
+          <h2>{copy.title}</h2>
+          <p>{copy.text}</p>
           <a className="action" href={`mailto:${EMAIL}`}>{EMAIL}</a>
-          <small>{cities ? 'Dorota Lis is a fictional photographer. Each photograph is by the person credited when you enlarge it, and is used under an open licence.' : 'Dorota Lis is a fictional photographer. The photographs are cropped from Poly Haven panoramas, released under CC0.'}</small>
+          <small>{copy.note}</small>
         </section>
       </main>
 
       {open && <Enlarged photos={photos} index={open.index} from={open.from} onClose={() => setOpen(null)} onChange={(i) => { setOpen({ index: i, from: null }); goTo(photoAt(i), false) }} />}
 
       <Aperture closed={next !== null} />
-      {status === 'loading' && <div className="loading" role="status">{cities ? 'Loading Times Square' : 'Loading the clearing'} <span ref={progressText}>0%</span></div>}
+      {status === 'loading' && <div className="loading" role="status">{copy.loading} <span ref={progressText}>0%</span></div>}
       {next && <div className="loading late" role="status">Loading {next} <span ref={progressText} /></div>}
-      {missed && <div className="loading" role="alert">{missed === 'cities' ? 'Cities' : 'Seasons'} did not load. Check your connection and pick it again.</div>}
+      {missed && <div className="loading" role="alert">{copyOf(missed).name} did not load. Check your connection and pick it again.</div>}
     </div>
   )
 }

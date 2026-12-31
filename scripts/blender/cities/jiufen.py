@@ -1,7 +1,7 @@
 """Jiufen from the foot of the Shuqi Road stairs, looking up."""
 import os, sys; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); from kit import *
 H2 = math.pi / 2
-scan('step', 'concrete_moss', 2.2, grime=.5, moss=.4, wet=.55, bevel=.02, tint=.6, gain=1.5, sat=.5); scan('flag', 'castle_brick_02_white', 2.4, grime=.5, moss=.5, wet=.6, bevel=.015, gain=.8); scan('rubble', 'rustic_stone_wall', 2.2, grime=.7, moss=.5, bevel=.02)
+scan('step', 'concrete_moss', 2.2, grime=.5, moss=.4, wet=.95, bevel=.02, tint=.6, gain=1.4, sat=.5); scan('flag', 'castle_brick_02_white', 2.4, grime=.5, moss=.5, wet=.95, bevel=.015, gain=.8); scan('rubble', 'rustic_stone_wall', 2.2, grime=.7, moss=.5, bevel=.02)
 scan('render', 'concrete_wall_003', 3, tint=.45, grime=1.0, moss=.25, gain=1.3); scan('plaster', 'damaged_plaster', 2.6, tint=.5, grime=.8); scan('cedar', 'japanese_cedar_planks', 1.6, tint=.55, grime=.6, bevel=.006); scan('board', 'weathered_plank_siding', 1.8, tint=.85, grime=.6, bevel=.006)
 scan('dark', 'dark_wooden_planks', 1.5, tint=.5, grime=.3, bevel=.006, gain=1.5); scan('tin', 'corrugated_iron_02', 2, tint=.7, grime=.6, bevel=0); scan('felt', 'bitumen', 2, grime=.4, bevel=.01, tint=.4); scan('tile', 'grey_roof_tiles', 2, tint=.75, grime=.5, bevel=.01, wet=.4)
 plain('paint', .5); plain('gloss', .25, coat=.5); plain('steel', .35, .85); plain('rubber', .7); plain('leaf', .45, bevel=0, dirt=0, trans=.4); plain('bark', .8); plain('tassel', .8, bevel=0); plain('gold', .35, .8)
@@ -120,6 +120,27 @@ for x, y, dz, k, q in [(-2.2, 9.7, 0, 0, 1), (-2.55, 9.5, 0, 2, 1.2), (2.35, 10.
 for _ in range(26):                                                    # weeds rooted along the foot of the walls
     s = R.choice([-1, 1]); y = R.uniform(13, 44); place(SHR[R.choice([1, 3])], (cx(y) + s * R.uniform(1.95, 2.2), y, Z(y) + .05), R.uniform(.3, .6), R.uniform(0, 6))
 place(model('wooden_stool_01'), (3.9, 3.7, 0), 1); place(model('wooden_stool_01'), (4.5, 3.5, 0), 1, 1); place(model('plastic_crate_01'), (5.2, 3.9, 0), 1, .3); place(model('wicker_basket_01'), (-4.6, 3.3, 0), 1); place(model('wooden_crate_01'), (-5.1, 3.2, 0), .9, .3)
+# planted balconies, trailing vines, pipes and meters (own random stream, so the rest of the street stays put)
+Q = np.random.default_rng(77)
+VINE = [leafy(f'vine{k}', 90 + k, .075, ((.02, .06, .014), (.10, .17, .035)), levels=3, length=1.15, radius=.007, spread=.5, kids=(9, 4), gnarl=.16, up=.12, ratio=.32, trunk_clear=.04, leaf_level=0, leaves=16) for k in range(3)]
+for x, y0, y1, z in ((-2.52, 3.9, 9.4, 3.8), (-1.58, 10.4, 18.6, Z(10.2) + 3.75), (2.52, 4.9, 10.1, 3.95), (1.82, 11.5, 18, Z(11.2) + 3.85), (1.86, 19.5, 26.8, Z(19.2) + 3.85)):
+    y = y0
+    while y < y1:
+        if Q.random() < .62:
+            bx('board', (x - .1, y, z - .16), (x + .1, y + .62, z + .05), np.array((.2, .11, .07)) * Q.uniform(.7, 1.4))
+            for q in range(3): place(SHR[Q.choice([1, 2, 3])], (x, y + .1 + q * .2, z + .02), Q.uniform(.16, .3), Q.uniform(0, 6))
+            for q in range(Q.integers(2, 5)): place(VINE[Q.integers(3)], (x - math.copysign(.11, x), y + Q.uniform(.02, .6), z + .04), Q.uniform(.45, .95), Q.uniform(0, 6), math.pi + Q.normal(0, .1), Q.normal(0, .1))
+        y += Q.uniform(.75, 1.3)
+for y in np.arange(6.2, 40, 1.15):
+    for s in (-1, 1):
+        if Q.random() < .5: place(POTS[Q.integers(3)], (cx(y) + s * 1.9, y, Z(y) + .27), Q.uniform(.45, .8), Q.uniform(0, 6))
+        if Q.random() < .5: place(SHR[Q.choice([1, 2])], (cx(y) + s * 1.66, y + .3, Z(y) + .02), Q.uniform(.14, .26), Q.uniform(0, 6))
+for x0, x1, zs in ((-8.4, -3.45, (2.5, 2.58)), (3.45, 8.4, (2.62, 2.69))):
+    for z in zs: tube('steel', [(x0, 3.62 if x0 < 0 else 4.52, z), (x1, 3.62 if x0 < 0 else 4.52, z)], .018, 8, (.3, .31, .3))
+for x, y, z1 in ((-3.72, 3.63, 2.5), (-5.75, 3.63, 2.58), (3.78, 4.53, 2.62), (6.35, 4.53, 2.69)):
+    tube('steel', [(x, y, .05), (x, y, z1)], .022, 8, (.33, .34, .33)); box('paint', (x, y - .04, 1.32), (.2, .13, .3), (.42, .44, .41)); [box('steel', (x, y - .01, q), (.09, .05, .03), (.3, .3, .3)) for q in (.5, 2.1)]
+for k in range(7):                                                     # slack cables looped between the two sides
+    y = 7 + k * 4.6; q = np.linspace(0, 1, 10); d = Q.uniform(.15, .5); tube('rubber', [(cx(y) - 2.3 + 4.7 * t, y + Q.uniform(-.02, .02), Z(y) + 3.1 + .3 * t - d * 4 * t * (1 - t)) for t in q], .009, 5, (.015, .015, .016))
 # hillside above the town
 b = [leafy(f'sh{k}', 60 + k, .2, ((.015, .05, .012), (.07, .13, .025)), levels=4, length=1.6, radius=.06, spread=.9, kids=(7, 5, 4), trunk_clear=.1, leaf_level=2, leaves=9) for k in range(4)]
 g = np.linspace(-1, 1, 90); X, Y = np.meshgrid(g * 150, np.linspace(50, 260, 60)); hz = 13 + (Y - 50) * .33 + 8 * np.sin(X * .045 + 1) + 4 * np.sin(X * .11 + Y * .05); add('leaf', np.c_[X.ravel(), Y.ravel(), hz.ravel()], [(j * 90 + i, j * 90 + i + 1, (j + 1) * 90 + i + 1, (j + 1) * 90 + i) for j in range(59) for i in range(89)], (.02, .045, .018), smooth=True)
@@ -130,9 +151,10 @@ for _ in range(46): y = 8 + 34 * R.random(); up = R.random() < .6; person(cx(y) 
 for y in (6.0, 6.8, 7.4, 8.6, 9.6, 11, 11.6, 12.8, 14, 15.4, 16, 17.6, 19, 20.6, 22, 24, 24.8, 26, 28, 30, 33, 36): up = R.random() < .6; person(cx(y) + R.uniform(-1.15, 1.15), y, Z(y) + .1, (math.pi if up else 0) + R.normal(0, .15), R.uniform(.25, .9), .43 if up else -.43)
 for y in (5, 8, 11, 14.5, 18, 22, 27, 32, 37):
     for s in (-1, 1): lamp((cx(y) + s * 1.7, y, Z(y) + 3.2), (1, .32, .1), 95, .35)
+for y in (6.5, 9.5, 13, 17): lamp((cx(y) + (.7 if y in (9.5, 17) else -.7), y - 1.2, Z(y) + 2.5), (1, .42, .16), 55, .1)   # lanterns catching the wet stone
 for x, y, z in ((4.4, 3.2, 2.4), (-4.2, 2.6, 2.5), (-2.2, 9.6, 5.5), (2.4, 10.6, 5.6)): lamp((x, y, z), (1, .6, .28), 60, .2)
 HOURS = {
- 'day': dict(hdri=('kloofendal_misty_morning_puresky', 200, 1.15, (.95, 1, 1.05)), sun=(1, .94, .84), sun_power=3, sun_at=(-160, 58), haze=.0045, haze_col=(.58, .65, .68), exp=.95),
- 'dusk': dict(hdri=('belfast_sunset_puresky', 0, .6, (.8, .86, 1.15)), sun=(1, .55, .28), sun_power=.8, sun_at=(-115, 16), haze=.0045, haze_col=(.24, .22, .3), exp=.55),
- 'night': dict(hdri=('qwantani_night_puresky', 0, .45, (.5, .7, 1.4)), glow=(.02, .014, .022), sun=(.4, .5, 1), sun_power=.02, sun_at=(-120, 50), haze=.0045, haze_col=(.034, .02, .028), exp=.55), 'depth': {}}
+ 'day': dict(hdri=('kloofendal_misty_morning_puresky', 200, 1.15, (.95, 1, 1.05)), sun=(1, .94, .84), sun_power=3, sun_at=(-160, 58), haze=.0031, haze_col=(.58, .65, .68), exp=.95),
+ 'dusk': dict(hdri=('belfast_sunset_puresky', 0, .6, (.8, .86, 1.15)), sun=(1, .55, .28), sun_power=.8, sun_at=(-115, 16), bloom=(.45, .7), haze=.0040, haze_col=(.24, .22, .3), exp=.55),
+ 'night': dict(hdri=('qwantani_night_puresky', 0, .45, (.5, .7, 1.4)), glow=(.02, .014, .022), sun=(.4, .5, 1), sun_power=.02, sun_at=(-120, 50), bloom=(.62, .8), haze=.0048, haze_col=(.05, .024, .026), exp=.55), 'depth': {}}
 shoot('jiufen', (0, -1.2, 1.6), 13, HOURS)

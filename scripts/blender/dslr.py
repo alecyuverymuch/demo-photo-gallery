@@ -32,7 +32,7 @@ M = dict(
     rubber=mat('rubber', (0.012, 0.012, 0.012), 0.8), lens=mat('lens', (0.018, 0.018, 0.019), 0.38),
     metal=mat('metal', (0.62, 0.62, 0.63), 0.28, 1.0), red=mat('red', (0.55, 0.015, 0.012), 0.35),
     button=mat('button', (0.02, 0.02, 0.021), 0.32), paint=mat('paint', (0.75, 0.75, 0.73), 0.5),
-    ring_seasons=mat('ring_seasons', (0.75, 0.75, 0.73), 0.5), ring_cities=mat('ring_cities', (0.75, 0.75, 0.73), 0.5),
+    ring_seasons=mat('ring_seasons', (0.75, 0.75, 0.73), 0.5), ring_cities=mat('ring_cities', (0.75, 0.75, 0.73), 0.5), ring_action=mat('ring_action', (0.75, 0.75, 0.73), 0.5),
     glass=mat('glass', (0.02, 0.03, 0.03), 0.04), lcd=mat('lcd', (0.01, 0.01, 0.01), 0.08),
     finder=mat('finder', (0.01, 0.01, 0.01), 0.1), dark=mat('dark', (0.004, 0.004, 0.004), 0.6),
 )
@@ -228,8 +228,8 @@ def dome(name, r, y, bulge, m='glass'):
 dome('glass_front', 0.328, -1.10, 0.055)
 dome('glass_mid', 0.235, -1.00, 0.05)
 dome('glass_rear', 0.13, -0.86, 0.05)
-# the year, or the itinerary, is engraved around the front ring in place of a maker's name; the site shows one
-RINGS = {'ring_seasons': 'SUMMER     FALL     WINTER     SPRING     24-105mm  1:4     ', 'ring_cities': 'NEW YORK      JIUFEN      BARCELONA      24-105mm  1:4      '}
+# the year, the itinerary or three shutter speeds are engraved around the front ring in place of a maker's name; the site shows one
+RINGS = {'ring_seasons': 'SUMMER     FALL     WINTER     SPRING     24-105mm  1:4     ', 'ring_cities': 'NEW YORK      JIUFEN      BARCELONA      24-105mm  1:4      ', 'ring_action': '1/1000     1/500     1/60     24-105mm  1:4     '}
 for which, ring, i, ch in ((w, r, i, ch) for w, r in RINGS.items() for i, ch in enumerate(r)):
     if ch == ' ':
         continue

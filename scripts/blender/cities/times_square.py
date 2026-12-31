@@ -1,7 +1,7 @@
 """Times Square from the ticket-booth steps, looking south to the screen tower."""
 import os, sys; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); from kit import *
 H2 = math.pi / 2
-scan('road', 'asphalt_02', 4, grime=.35, wet=.75, bevel=0, gain=.8); scan('pave', 'concrete_pavers_02', 3, grime=.35, wet=.6, bevel=0, tint=.4, gain=1.1); scan('walk', 'concrete_pavement', 3, grime=.45, wet=.5, bevel=.01)
+scan('road', 'asphalt_02', 4, grime=.35, wet={'day': .45, 'dusk': .85, 'night': 1}, bevel=0, gain=.8); scan('pave', 'concrete_pavers_02', 3, grime=.35, wet={'day': .3, 'dusk': .85, 'night': 1}, bevel=0, tint=.4, gain=1.1); scan('walk', 'concrete_pavement', 3, grime=.45, wet={'day': .3, 'dusk': .8, 'night': .95}, bevel=.01)
 scan('brick', 'large_red_bricks', 2.4, tint=.5, grime=.35, gain=1.4); scan('brown', 'brown_brick_02', 2.4, tint=.4, grime=.35, gain=1.4); scan('stone', 'large_sandstone_blocks_01', 4, tint=.6, grime=.35, gain=1.5); scan('conc', 'concrete_wall_006', 5, tint=.7, grime=.35, gain=1.5); scan('panel', 'concrete_tile_facade', 4, tint=.6, grime=.5)
 plain('alu', .32, .85); plain('dark', .45, .4); plain('paint', .5); plain('redm', .45, .3); plain('steel', .3, .9); plain('rubber', .75); plain('bronze', .45, .7); plain('cloth_', .9, trans=.4); plain('leaf', .5, bevel=0)
 plain('carpaint', .2, .15, coat=1); plain('carglass', .05); plain('chrome', .22, 1); plain('head', glow={'day': .4, 'dusk': 8, 'night': 16}); plain('tail', glow={'day': .3, 'dusk': 5, 'night': 11}); plain('taxi', glow={'day': .3, 'dusk': 2, 'night': 3.5}); plain('sign', .6)
@@ -169,10 +169,11 @@ for k in range(16):
     for s in (-1, 1):
         for x in (11.5, 15.3, 19):
             if R.random() < .55: t = R.random() < .55; car(s * x, 22 + k * 10 + R.uniform(-2.5, 2.5), -1 if s < 0 else 1, (.78, .4, .01) if t else [(.02, .02, .022), (.4, .41, .42), (.6, .6, .6), (.05, .07, .12)][R.integers(4)], (1, .85, .5) if t else None, R.uniform(.4, 4.5))
+for x, y, h, w in ((-12, 27.2, 3.6, .8), (14.5, 36.2, 4.6, 1.0), (-15.8, 48, 4.6, 1.1), (12.5, 62, 5.5, 1.2)): steam(x, y, .03, h, w)
 HOURS = {
- 'day': dict(hdri=('kloofendal_48d_partly_cloudy_puresky', 150, 1.0, (1, 1, 1)), sun=(1, .92, .8), sun_power=4.5, sun_at=(-168, 58), haze=.0007, haze_col=(.5, .62, .78), exp=.25),
- 'dusk': dict(hdri=('belfast_sunset_puresky', 180, .6, (1, .86, 1)), sun=(1, .5, .2), sun_power=1.2, sun_at=(62, 9), haze=.0009, haze_col=(.34, .22, .24), exp=.3),
- 'night': dict(hdri=('qwantani_night_puresky', 0, .32, (.55, .7, 1.4)), glow=(.05, .035, .05), sun=(.4, .5, 1), sun_power=.015, sun_at=(-120, 50), haze=.0009, haze_col=(.07, .045, .075), exp=.3), 'depth': {}}
+ 'day': dict(hdri=('kloofendal_48d_partly_cloudy_puresky', 150, 1.0, (1, 1, 1)), sun=(1, .92, .8), sun_power=7.5, sun_at=(-152, 56), haze=.0006, haze_col=(.5, .62, .78), exp=.35),
+ 'dusk': dict(hdri=('belfast_sunset_puresky', 180, .42, (.82, .8, 1.05)), glow=(.9, .34, .14), sun=(1, .5, .2), sun_power=1.2, sun_at=(62, 9), haze=.0009, haze_col=(.34, .22, .24), exp=.3),
+ 'night': dict(hdri=('qwantani_night_puresky', 0, .32, (.55, .7, 1.4)), glow=(.05, .035, .05), sun=(.4, .5, 1), sun_power=.015, sun_at=(-120, 50), bloom=(.5, .7), haze=.0014, haze_col=(.075, .05, .08), exp=.2), 'depth': {}}
 def swap():
     """Second set of adverts: every board shows another picture of the same shape."""
     for kind in (True, False):

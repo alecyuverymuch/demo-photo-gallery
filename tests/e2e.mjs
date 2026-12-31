@@ -103,6 +103,20 @@ const cities = async () => {
   assert.equal(await b.locator('.page').getAttribute('data-theme'), 'seasons')
   console.log('cities ok')
 }
+const action = async () => {
+  const page = await open({ viewport: { width: 1440, height: 900 } }, '/?theme=action')
+  await page.evaluate(() => { const el = document.querySelector('.page'), note = () => { const s = `${el.dataset.scene}${el.dataset.frozen === 'true' ? ' frozen' : ''}`; if (window.seen.at(-1) !== s) window.seen.push(s) }; window.seen = []; note(); new MutationObserver(note).observe(el, { attributeFilter: ['data-scene', 'data-frozen'] }) })
+  await page.locator('.menu').getByRole('button', { name: 'Gallery' }).click()
+  await phase(page, 'finder', 25000)
+  await page.waitForFunction(() => document.querySelector('.brackets')?.dataset.locked === 'true')
+  assert.deepEqual((await page.evaluate(() => window.seen)).slice(0, 8), ['Dunk', 'Dunk frozen', 'Dunk', 'Wedding', 'Wedding frozen', 'Wedding', 'Race', 'Race frozen'])
+  await page.mouse.wheel(0, 10) // takes over from the automatic trip
+  await page.waitForTimeout(300)
+  await at(page, 0)
+  await page.waitForSelector('[data-scene="Dunk"][data-frozen="false"]')
+  await page.context().close()
+  console.log('action ok')
+}
 const phone = async (path) => {
   const page = await open({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 }, path)
   for (const p of [0, 0.5, 1]) {
@@ -121,7 +135,7 @@ const calm = async () => {
   console.log('reduced motion ok')
 }
 try {
-  await Promise.all([desktop(), cities(), phone(''), phone('/?theme=cities'), calm()])
+  await Promise.all([desktop(), cities(), phone(''), phone('/?theme=cities'), action(), phone('/?theme=action'), calm()])
   assert.deepEqual(errors, [])
   console.log('no console errors')
 } finally { await browser.close() }
