@@ -21,7 +21,7 @@ class T:
     def math(s, op, a, b=0.): return s.n('Math', {0: a, 1: b}, operation=op).outputs[0]
     def mix(s, f, a, b, mode='MIX'): return s.n('Mix', {0: f, 6: a, 7: b}, data_type='RGBA', blend_type=mode).outputs[2]
     def bump(s, h, dist, strength=1., normal=None): x = s.n('Bump', {'Height': h, 'Distance': dist, 'Strength': strength}); normal and s.L.new(normal, x.inputs['Normal']); return x.outputs[0]
-def skin(m, sweat=0., gain=1., sat=.95, head=None):
+def skin(m, sweat=0., gain=1., sat=.95, head=None, veins=.55, relief=1.):
     """head: height of the chin on the unposed body; above it the marks and relief fade, because on a small face they read as dirt"""
     img = next(n.image for n in m.node_tree.nodes if n.type == 'TEX_IMAGE'); m.node_tree.nodes.clear(); t = T(m); q = t.n('BsdfPrincipled'); t.L.new(q.outputs[0], t.n('OutputMaterial').inputs[0])
     tex = t.n('TexImage', image=img); c = t.n('HueSaturation', {'Color': tex.outputs[0], 'Saturation': sat, 'Value': gain}).outputs[0]
@@ -35,7 +35,7 @@ def skin(m, sweat=0., gain=1., sat=.95, head=None):
     t.set(q.inputs['Roughness'], t.math('ADD', t.map(wet, 0., 1., .66, .50 - .16 * sweat), t.map(fine, .3, .7, -.08, .08))); t.set(q.inputs['Specular IOR Level'], t.map(wet, 0., 1., .26, .40 + .10 * sweat))
     q.inputs['Sheen Weight'].default_value = .10; q.inputs['Sheen Roughness'].default_value = .4; q.inputs['Sheen Tint'].default_value = (1, .8, .7, 1)     # down hair catching light at the edges
     # relief: soft muscle and tendon, winding veins on the limbs, creases, pores
-    vein = t.math('ABSOLUTE', t.math('SUBTRACT', t.noise((26., 26., 15.), 1.5, 1.4, off=21.), .5)); vein = t.map(vein, 0., .035, 1., 0.); b = t.bump(t.noise(30., 3., .6, off=1.), .0045, calm(.8, .2)); b = t.bump(vein, .0011, calm(.55, 0.), b); b = t.bump(t.noise((160., 160., 90.), 4., off=9.), .0012, .8, b); t.set(q.inputs['Normal'], t.bump(t.n('RGBToBW', {0: tex.outputs[0]}).outputs[0], .002, calm(.7, .15), b)); return m
+    vein = t.math('ABSOLUTE', t.math('SUBTRACT', t.noise((26., 26., 15.), 1.5, 1.4, off=21.), .5)); vein = t.map(vein, 0., .035, 1., 0.); b = t.bump(t.noise(30., 3., .6, off=1.), .0045 * relief, calm(.8, .2)); b = t.bump(vein, .0011, calm(veins, 0.), b); b = t.bump(t.noise((160., 160., 90.), 4., off=9.), .0012 * relief, .8, b); t.set(q.inputs['Normal'], t.bump(t.n('RGBToBW', {0: tex.outputs[0]}).outputs[0], .002, calm(.7, .15), b)); return m
 def cloth(m, crease=0., sheen=.35):
     """existing fabric: no waxy sheen on the threads, more fuzz at the edges, and creases where the cloth is squeezed"""
     t = T(m); q = next((n for n in t.N if n.type == 'BSDF_PRINCIPLED'), None)
@@ -67,19 +67,19 @@ def crop_hair(m):
     m.node_tree.nodes.clear(); t = T(m); q = t.n('BsdfPrincipled'); t.L.new(q.outputs[0], t.n('OutputMaterial').inputs[0]); c = t.noise(260., 3.)
     t.set(q.inputs['Base Color'], t.mix(t.map(c, .35, .7, 0., 1.), (.006, .0045, .004, 1), (.035, .024, .018, 1))); q.inputs['Roughness'].default_value = .85; q.inputs['Specular IOR Level'].default_value = .15; q.inputs['Sheen Weight'].default_value = .15; t.set(q.inputs['Normal'], t.bump(c, .004, 1., t.bump(t.noise(70., 3., off=3.), .006, .7)))
 
-def fold(o, amp=.010):
+def fold(o, amp=.010, calm=.20):
     """push real creases into the cloth: rings around a bent limb, strongest where it is squeezed; valleys are remembered so they can be darkened"""
     from mathutils import noise, Vector
     me = o.data; n = len(me.vertices); g = lambda a, k, f: (lambda v: (me.attributes[a].data.foreach_get(f, v), v.reshape(-1, k))[1])(np.empty(n * k, 'f4')); s = g('squeeze', 1, 'value')[:, 0]; L = g('limb', 3, 'vector'); seed = sum(map(ord, o.name)) % 97
     N = np.empty(n * 3, 'f4'); me.vertex_normals.foreach_get('vector', N); N = N.reshape(-1, 3); P = np.empty(n * 3, 'f4'); me.vertices.foreach_get('co', P); P = P.reshape(-1, 3)
     h = np.empty(n)
     for i, (a, b, c) in enumerate(L.tolist()):
-        w = noise.noise((a * 5 + seed, b * 7, c * 7)); h[i] = 1.25 * (1 - 2 * abs(noise.noise((a * 11.5 + w * 1.5, b * 4 + seed, c * 4)))) - .75 + .30 * (1 - 2 * abs(noise.noise((a * 23 + w * 2, b * 8, c * 8 + seed)))) - .15
-    k = .20 + .80 * s; d = np.clip(h, -1.1, .8) * k * amp
+        w = noise.noise((a * 5 + seed, b * 7, c * 7)); h[i] = 1.25 * (1 - 2 * abs(noise.noise((a * 8.5 + w * 1.5, b * 4 + seed, c * 4)))) - .75 + .18 * (1 - 2 * abs(noise.noise((a * 19 + w * 2, b * 8, c * 8 + seed)))) - .15
+    k = calm + (1 - calm) * s; d = np.clip(h, -1.1, .8) * k * amp
     E = np.empty(len(me.edges) * 2, 'i4'); me.edges.foreach_get('vertices', E); E = E.reshape(-1, 2); c_ = np.maximum(np.bincount(E.ravel(), minlength=n), 1)
     for _ in range(5): d = .5 * d + .5 * np.bincount(E.ravel(), d[E[:, ::-1]].ravel(), n) / c_
     me.vertices.foreach_set('co', (P + N * d[:, None]).astype('f4').ravel()); me.update()
     at = me.attributes.get('valley') or me.attributes.new('valley', 'FLOAT', 'POINT'); at.data.foreach_set('value', np.clip(-h * k * 1.1, 0, 1).astype('f4'))
 def shade_valleys(m, depth=.45):
-    t = T(m); q = next(n for n in t.N if n.type == 'BSDF_PRINCIPLED'); i = q.inputs['Base Color']; c = i.links[0].from_socket if i.links else tuple(i.default_value); v = t.n('Attribute', attribute_name='valley').outputs['Fac']
+    t = T(m); q = next(n for n in t.N if n.type == 'BSDF_PRINCIPLED'); i = q.inputs['Base Color']; c = i.links[0].from_socket if i.links else tuple(i.default_value); v = t.math('MAXIMUM', t.n('Attribute', attribute_name='valley').outputs['Fac'], t.math('MULTIPLY', t.n('Attribute', attribute_name='seam').outputs['Fac'], 1.6))
     t.set(i, t.mix(t.math('MULTIPLY', v, depth), c, (.12, .11, .11, 1), 'MULTIPLY'))

@@ -2,7 +2,7 @@
 import bpy, os, numpy as np
 from mathutils import Matrix, Vector, Quaternion
 from fig import V, nz, rx, ry, rz, ik
-from body import human
+from body import human,LIFT
 short=lambda n:n.split(':')[-1]
 M=lambda a:Matrix(np.asarray(a).tolist())
 def fr(d,h):            # frame from a direction and a hinge axis
@@ -40,7 +40,7 @@ class Rig:
         pos=hips.copy()
         for a,b,r in(('Hips','Spine',R0),('Spine','Spine1',mid),('Spine1','Spine2',R1)): pos=pos+r@(h(b)-h(a))
         for i,(S_,sg) in enumerate((('Right',-1),('Left',1))):
-            u=nz(J['elb'][i]-J['sho'][i]); f=nz(J['hand'][i]-J['elb'][i]); up=float((R1.T@u)[2]); k_=min(1,max(0,(up+.15)/1.1)); lift=np.radians(26)*k_*k_*(3-2*k_)
+            u=nz(J['elb'][i]-J['sho'][i]); f=nz(J['hand'][i]-J['elb'][i]); up=float((R1.T@u)[2]); k_=min(1,max(0,(up+.35)/1.25)); lift=np.radians(LIFT)*k_*k_*(3-2*k_)
             Rc=R1@ry(-sg*lift); R[S_+'Shoulder']=Rc@Rr(S_+'Shoulder'); sh=pos+R1@(h(S_+'Shoulder')-h('Spine2'))+Rc@(h(S_+'Arm')-h(S_+'Shoulder'))
             l1=np.linalg.norm(h(S_+'ForeArm')-h(S_+'Arm')); l2=np.linalg.norm(h(S_+'Hand')-h(S_+'ForeArm'))
             hg=np.cross(u,f)

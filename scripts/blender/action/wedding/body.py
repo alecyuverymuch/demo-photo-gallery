@@ -3,6 +3,7 @@ import math
 from mathutils import Matrix,Vector,Quaternion
 FWD=Vector((0,-1,0));UPV=Vector((0,0,1));rad=math.radians;deg=math.degrees
 sm=lambda x:(lambda x:x*x*(3-2*x))(max(0.,min(1.,x)))
+LIFT=float(__import__('os').environ.get('LIFT','46'))                    # how far the collarbone rises with a raised arm, degrees
 cl=lambda x,a,b:max(a,min(b,x))
 def fr(d,h): h=(h-d*h.dot(d)).normalized();return Matrix((d,h,d.cross(h))).transposed()
 def delta(R,B,n): return R[n]@B[n].matrix_local.to_3x3().inverted()
@@ -63,7 +64,7 @@ def human(R,B,to=None,w=1.,rep=None):
     face(R,B,to,w,rep);C=delta(R,B,'Spine2');H=delta(R,B,'Hips')
     for side,s in(('Left',1),('Right',-1)):
         d0=(B[side+'ForeArm'].head_local-B[side+'Arm'].head_local).normalized();u=C.inverted()@(delta(R,B,side+'Arm')@d0)
-        R[side+'Shoulder']=C@Matrix.Rotation(-s*rad(26)*sm((u.z+.15)/1.1),3,'Y')@rest(B,side+'Shoulder')
+        R[side+'Shoulder']=C@Matrix.Rotation(-s*rad(LIFT)*sm((u.z+.35)/1.25),3,'Y')@rest(B,side+'Shoulder')
         Fd,e0=hinge(R,B,side+'Arm',side+'ForeArm',side+'Hand',FWD,C,(4,138),(-70,100),-s,rep,'elbow',shoulder_dir(s));tip(R,B,side+'Hand',Fd,e0,80,48,rep,'wrist',side+'ForeArm',.5)
         Fd,e0=hinge(R,B,side+'UpLeg',side+'Leg',side+'Foot',-FWD,H,(3,145),(-42,42),-s,rep,'knee');t=delta(R,B,side+'Foot').inverted()@delta(R,B,side+'ToeBase');tip(R,B,side+'Foot',Fd,e0,28,48,rep,'ankle',side+'Leg',0)
         R[side+'ToeBase']=delta(R,B,side+'Foot')@Quaternion().slerp(t.to_quaternion(),min(1,rad(35)/max(1e-4,t.to_quaternion().angle))).to_matrix()@rest(B,side+'ToeBase')

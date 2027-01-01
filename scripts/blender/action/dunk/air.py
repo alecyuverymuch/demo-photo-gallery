@@ -63,7 +63,7 @@ def folds():
     for m in bpy.data.materials:
         if 'horts' not in m.name or not m.node_tree: continue
         for n in m.node_tree.nodes:
-            if n.type=='BUMP' and abs(n.inputs['Distance'].default_value-.012)<1e-4: n.inputs['Distance'].default_value=.034;n.inputs['Strength'].default_value=.8;print('FOLDS',m.name)
+            if n.type=='BUMP' and abs(n.inputs['Distance'].default_value-.012)<1e-4: n.inputs['Distance'].default_value=.016;n.inputs['Strength'].default_value=.6;print('FOLDS',m.name)
 def finish(c): beams(c);court();sweat();crowd();folds()
 def blur(sc,f,peak):
     """sharp at the freeze, a sports shutter of 1/250 s once the action moves again (60 frames a second)"""

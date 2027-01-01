@@ -1,7 +1,7 @@
 import sys,os,json;D=os.path.dirname(os.path.abspath(__file__));sys.path.insert(0,D)
 import bpy
 A=sys.argv[sys.argv.index('--')+1:]
-bpy.ops.wm.open_mainfile(filepath=D+'/'+os.environ.get('SCENE','dunk2')+'.blend')
+bpy.ops.wm.open_mainfile(filepath=D+'/'+os.environ.get('SCENE','dunk3')+'.blend')
 from arena import set_net; from mathutils import Vector
 sc=bpy.context.scene;M=json.load(open(D+'/motion.json'));c=Vector(M['rim']);N=bpy.data.objects['Net']
 def go(f):

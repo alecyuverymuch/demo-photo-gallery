@@ -21,6 +21,7 @@ def look_at(R,B,to,w):
 class Scorer(Dunk):
     """legs, hips and run-up from the capture; the arms carry the ball back and then over the rim"""
     off=3.76                                                    # when the hand leaves the rim
+    cock=34                                                     # degrees
     push=-.12                                                    # how much of his speed is left after the rim
     drift=(.6,-.8)                                                 # metres a second, once the ball leaves the net
     WR=Vector((-.10,.72,.68)).normalized()                      # from the ball to the palm at the slam
@@ -36,7 +37,7 @@ class Scorer(Dunk):
             for n,k in(('Spine',.3),('Spine1',.65),('Spine2',1)): yaw(R,(n,),math.radians(-32)*w*k)
             yaw(R,TRUNK[3:],math.radians(-32)*w)
             for seg,d in dict(RightUpLeg=dr(-.34,.12,-.93),RightLeg=dr(-.90,.06,-.42),LeftUpLeg=dr(.96,-.12,-.22),LeftLeg=dr(-.12,-.02,-.99)).items(): turn(R,s.B,seg,d,w)
-            for side,f in(('Right',dr(-.62,.0,-.78)),('Left',dr(.70,-.05,-.71))):
+            for side,f in(('Right',dr(-.28,.0,-.96)),('Left',dr(.86,-.05,-.50))):
                 for q in('Foot','ToeBase'):
                     b=s.B[side+q]; c=s.B[side+'ToeBase']; now=R[side+q]@(b.matrix_local.to_3x3().inverted()@((c.head_local-s.B[side+'Foot'].head_local) if q=='Foot' else b.tail_local-b.head_local)); R[side+q]=Quaternion().slerp(now.rotation_difference(f),w).to_matrix()@R[side+q]
         l=ease((t-3.10)/.18)*(1-ease((t-3.66)/.25))             # the free arm balances in front, then swings down
@@ -47,7 +48,8 @@ class Scorer(Dunk):
             # up past the ear with the elbow bent, ball above and behind the head; then the elbow leads it forward
             c=ease((t-3.10)/.19);way=lambda A,B_,C_,E_:A.lerp(B_,min(1,2*c)).lerp(C_,max(0,2*c-1)).lerp(E_,k).normalized()
             U=way(dr(.72,.62,.05),dr(.48,.66,.58),dr(.16,.58,.80),dr(.22,.38,.90));F=way(dr(.55,-.35,.70),dr(.15,-.12,.98),dr(-.90,.12,.42),dr(-.12,.08,.99))
-            turn(R,s.B,'RightArm',U,a*g); turn(R,s.B,'RightForeArm',F,a*g); s.aim(R,'Right',F.lerp(up,.05),way(dr(-.55,-.83,.05),dr(.10,-.98,.15),dr(.42,.05,.90),dr(.95,0,.1)),a*g)
+            turn(R,s.B,'RightArm',U,a*g); turn(R,s.B,'RightForeArm',F,a*g); fd,pn=F.lerp(up,.05).normalized(),way(dr(-.55,-.83,.05),dr(.10,-.98,.15),dr(.42,.05,.90),dr(.95,0,.1));pn=(pn-fd*pn.dot(fd)).normalized();q=math.radians(s.cock)*c*(1-k)      # the wrist folds over the ball and holds it against the forearm
+            s.aim(R,'Right',fd*math.cos(q)+pn*math.sin(q),pn*math.cos(q)-fd*math.sin(q),a*g)
         return R,h
     def aim(s,R,side,fd,pn,w):
         """points the fingers and the palm"""
@@ -68,6 +70,12 @@ class Scorer(Dunk):
             fd=Vector((.04,-.68,.60));fd=(fd-s.WR*fd.dot(s.WR)).normalized();goal=s.ball_hand(t)+s.WR*(R_BALL+.03)-fd*.09
             s.reach(R,P,goal,w,pole=Vector((-.75,-.45,-.1)));s.aim(R,'Right',fd,-s.WR,w);human(R,s.B,look,0,s.rep);P=s.chain(R,h);s.miss=(P['RightHand']-goal).length if 3.50<t<THRU else 0
         s.P=P; return R,h
+    def hands(s,T):
+        """finger rotations: relaxed while he runs, shut on the ball while he holds it, open once it is through"""
+        from grip import Hand,loose,mix
+        if not hasattr(s,'fg'):
+            H=Hand(s.B,'Right');c=(H.h('Middle1')+H.w)/2+H.n*(R_BALL+.02)+H.f*.03;s.gap=H.wrap(c,R_BALL);s.fg=(loose(s.B,'Right',.42),H.ex,loose(s.B,'Right',.55,.7),loose(s.B,'Left',.45,.8,1),loose(s.B,'Left',.26,1.1,2))
+        t=clip(T);a,b,c,l,m=s.fg;r=mix(a,b,ease((t-3.04)/.12));r=mix(r,c,ease((t-THRU)/.08));return {**r,**mix(l,m,ease((t-3.05)/.2))}
     def ball(s,T):
         t=clip(T)
         if t<2.90: return super().ball(T)

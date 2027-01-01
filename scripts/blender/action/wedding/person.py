@@ -38,6 +38,9 @@ EX=json.loads(os.environ['EX']) if 'EX' in os.environ else MIX[idx]
 for n in FACE:
     if EX.get(n): 
         for x in ([n] if '*' not in n else [n.replace('*','left'),n.replace('*','right')]): tgt(U+x,EX[n])
+for n,w in EX.items():                                                      # plain face shapes, written as folder/name; * for both sides
+    if '/' in n:
+        for x in ([n] if '*' not in n else [n.replace('*','l'),n.replace('*','r')]): tgt(x,w)
 if EX.get('cheeks'):
     for sd in 'lr': tgt('cheek/%s-cheek-trans-up'%sd,EX['cheeks']); tgt('cheek/%s-cheek-volume-incr'%sd,EX['cheeks']*.7)
 rig=HS.add_builtin_rig(b,'mixamo'); H_,co=body_top(b); log('height',round(H_,3),'macro',round(h,2))
@@ -49,7 +52,8 @@ HS.set_character_skin(DATA+f'skins/{p.skin}/{p.skin}.mhmat',b,skin_type='ENHANCE
 eyecol=dict(navy='brown',groom='brown',bride='brown',peach='brown',vest2='brown').get(p.name,'grey'); PART={}
 for kind,n in(('eyes','high-poly'),('eyebrows','eyebrow%03d'%([1,2,1,6,8,10,7,2][idx])),('eyelashes','eyelashes0%d'%(2 if p.fem else 1)),('teeth','teeth_base'),('tongue','tongue01')):
     o=HS.add_mhclo_asset(DATA+f'{kind}/{n}/{n}.mhclo',b,asset_type=kind.capitalize(),subdiv_levels=0,material_type='MAKESKIN'); o.name=p.name+'_'+kind; PART[kind]=o
-for v in PART['teeth'].data.vertices: v.co.y+=.0035; v.co.x*=.97
+for v in PART['teeth'].data.vertices: v.co.y+=float(os.environ.get('TY','.001')); v.co.z-=float(os.environ.get('TZ','.002')); v.co.x*=.97
+for v in PART['tongue'].data.vertices: v.co.y+=.016; v.co.z-=.004            # the tongue rests behind the lower teeth
 from wmat import *
 sk=skin(skinpng(p.skin),p); 
 for k in range(len(b.data.materials)): b.data.materials[k]=sk
@@ -80,7 +84,7 @@ bpy.ops.object.effector_add(type='WIND',location=(p.x-3,p.y-3,1)); w_=bpy.contex
 for o in cloths:
     m=o.modifiers.get('cloth')
     if m: m.point_cache.frame_start=1; m.point_cache.frame_end=LAST
-if any(o.modifiers.get('cloth') for o in cloths):
+if any(o.modifiers.get('cloth') for o in cloths) and 'FACEONLY' not in os.environ:
     with bpy.context.temp_override(scene=sc): bpy.ops.ptcache.bake_all(bake=True)
     log('cloth baked')
 FULL={}
@@ -109,6 +113,7 @@ for kq,tq in enumerate(SEQ or [TP]):
         if o.type=='MESH' and not o.hide_render:
             e=o.evaluated_get(dg); me=bpy.data.meshes.new_from_object(e,preserve_all_data_layers=True,depsgraph=dg); x=bpy.data.objects.new('F_'+o.name,me); x.matrix_world=o.matrix_world.copy(); keep.append(x)
             for q in me.polygons: q.use_smooth=True
+            if o.name.endswith(('_suit','_shirt')): from tailor import shoulders; shoulders(me,R,rig,1. if o.name.endswith('_suit') else .35,idx*7.)
         elif o.type=='CURVES': keep.append(o)
     for x in keep:
         if x.name not in sc.objects: sc.collection.objects.link(x)

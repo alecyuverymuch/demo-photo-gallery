@@ -28,7 +28,9 @@ def grow(p,b,rig,co,R,sc,PEAK,HO,LAST,rng,cloths):
     def scalp(q):
         k=(q[1]-y0)/(y1-y0); z=(q[2]-hb[2])/Lz; ax=abs(q[0])/rad[0]
         front=.80+.02*np.cos(ax*3)-(.05 if fem else 0)+(.045*(1-ax) if p.name=='vest2' else 0)-(.055 if p.name=='groom' else 0); line=np.interp(k,[0,.14,.34,.47,.56,.72,1],[1.2,front,front-.10,.60,.44,.22,.10])
-        return float(np.clip((z-line)/(.085 if p.hair!='crop' else .035),0,1)**1.3)
+        if not fem:                                                       # nobody's hairline is a clean curve: it wanders, dips at the temples and thins out
+            from mathutils import noise; line+=(.030*noise.noise((q[0]*38,q[2]*30,p.H*9))+.018*noise.noise((q[0]*110,q[2]*90,p.H*5)))+.012*np.exp(-((ax-.62)/.16)**2)*(k<.4)-.085
+        return float(np.clip((z-line)/((.085 if fem else .11) if p.hair!='crop' else .06),0,1)**(1.3 if fem else 1.6))
     n,ch,L,K=STY[p.hair]; P,Nn=sample(n,scalp); n=len(P); side=np.where(P[:,0]>-.018,1.,-1.); ds=1/(K-1)
     # ---- combing
     q=(P-cen)/rad; hgt=np.clip((P[:,2]-cen[2])/rad[2],0,1); lens=np.full(n,L); X=np.zeros((n,K,3)); X[:,0]=P; lift=np.zeros((n,K)); s=np.linspace(0,1,K)

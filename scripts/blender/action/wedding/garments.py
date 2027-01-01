@@ -1,5 +1,5 @@
 """Clothes: CC0 suits and dresses from the MakeHuman packs, plus vests and the wedding dress made here."""
-import bpy,os,math,numpy as np
+import bpy,os,json,math,numpy as np
 from mathutils import Vector
 from bl_ext.user_default.mpfb.services.humanservice import HumanService as HS
 from wmat import *
@@ -52,10 +52,29 @@ def wear(p,b,rig,co,R,DATA,out,rng):
         o=asset(b,DATA,p.suit,p.name+'_suit'); d=DATA+'clothes/'+p.suit; f=diffuse(o); setm(o,cloth_mat(p.name+'_suit',f,None,.70,.35,0,1.,nor=ntex(d),wr=.55,fab='poly_wool_herringbone' if p.name=='groom' else 'terlenka',depth=.002)); relax(o); o.modifiers.new('soft','SUBSURF').render_levels=1; out.append(o)
     if hasattr(p,'dress'):
         o=asset(b,DATA,p.dress,p.name+'_dress'); d=DATA+'clothes/'+p.dress; f=diffuse(o); setm(o,cloth_mat(p.name+'_dress',f,p.hue,.62,.35,.36,1.,nor=ntex(d),wr=.3,fab='crepe_georgette',depth=.0015,glow=1.7))
-        cloth(o,rig,lambda c:ramp(c.z,waist-.10,waist-.01),0,.16,12,.12,1.2); out.append(o)
+        fl_=json.loads(os.environ.get('SKIRT','{}')) or (dict(bend=.4,drag=.9,web=1) if p.name=='peach' else {}); cloth(o,rig,lambda c:ramp(c.z,waist-.10,waist-.01),0,.16,12,fl_.get('bend',.12),fl_.get('drag',1.2)); out.append(o)
+        if fl_.get('web'): web(b,rig,R,co)
     if hasattr(p,'vest'): shirtsleeves(p,b,rig,co,R,DATA,out,hip,knee,neck,arm,waist)
     if hasattr(p,'gown'):
         from gown import gown; gown(p,b,rig,co,R,out,hip,knee,neck,arm,waist,rng)
+def web(b,rig,R,co):
+    """an unseen panel between the thighs, like the petticoat under a full skirt: the cloth cannot be sucked in between the legs"""
+    a,c=(np.array(R.h(n)) for n in('LeftUpLeg','LeftLeg')); a2,c2=(np.array(R.h(n)) for n in('RightUpLeg','RightLeg')); nx,nz=9,9; V=[];F=[];W=[]
+    for k,off in enumerate((-.075,.06)):
+        for j in range(nz):
+            u=j/(nz-1); L_=a+(c-a)*u*.98; R_=a2+(c2-a2)*u*.98
+            for i in range(nx): t=i/(nx-1); q=L_*(1-t)+R_*t; V.append((q[0],q[1]+off*(1-.25*u),q[2]-.03*(1-u))); W.append((1-t,u))
+    G=nx*nz
+    for k in(0,1):
+        for j in range(nz-1):
+            for i in range(nx-1): f=[k*G+j*nx+i,k*G+j*nx+i+1,k*G+(j+1)*nx+i+1,k*G+(j+1)*nx+i]; F.append(f if k==0 else f[::-1])
+    for j in range(nz-1):
+        for i,s in((0,1),(nx-1,-1)): f=[j*nx+i,(j+1)*nx+i,G+(j+1)*nx+i,G+j*nx+i]; F.append(f[::s])
+    for i in range(nx-1): F.append([i,G+i,G+i+1,i+1]); q=(nz-1)*nx; F.append([q+i,q+i+1,G+q+i+1,G+q+i])
+    m=bpy.data.meshes.new('Web'); m.from_pydata(V,[],F); m.update(); o=bpy.data.objects.new('Web',m); bpy.context.scene.collection.objects.link(o); o.parent=rig
+    gl,gr=(o.vertex_groups.new(name=R.B[n].name) for n in('LeftUpLeg','RightUpLeg'))
+    for i,(l,u) in enumerate(W): gl.add([i],l,'REPLACE'); gr.add([i],1-l,'REPLACE')
+    o.modifiers.new('rig','ARMATURE').object=rig; o.modifiers.new('hit','COLLISION'); o.collision.thickness_outer=.006; o.collision.thickness_inner=.03; o.collision.cloth_friction=2; o.hide_render=True
 def shirtsleeves(p,b,rig,co,R,DATA,out,hip,knee,neck,arm,waist):
     """white shirt and dark trousers from a CC0 outfit, with a waistcoat cut from the body"""
     n='male_casualsuit03'; o=asset(b,DATA,n,p.name+'_shirt'); f=diffuse(o); d=DATA+'clothes/'+n; nt=ntex(d)

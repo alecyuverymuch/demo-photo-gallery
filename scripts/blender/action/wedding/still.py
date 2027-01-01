@@ -10,6 +10,7 @@ for p in P if not SQ else ():
     if not os.path.exists(f): print('missing',p.name); continue
     with bpy.data.libraries.load(f) as (x,t): t.collections=x.collections
     sc.collection.children.link(t.collections[0])
+    if os.environ.get('REAL','1')=='1': from real_wed import dress; dress(t.collections[0].all_objects)
     if os.environ.get('DROP'):                              # preview only: lowers a finished figure to a smaller jump
         bpy.context.view_layer.update()
         for o in t.collections[0].all_objects:
